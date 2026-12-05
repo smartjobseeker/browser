@@ -25,7 +25,7 @@ services:
       # Required: a device key (sjs_...), from Job Import > My Devices > New Key
       SJS_API_TOKEN: "sjs_your_device_key_here"
 
-      # Optional: Residential proxy URL
+      # Optional: proxy URL for Chrome
       # SJS_PROXY_URL: "http://user:pass@proxy.example.com:8080"
 
     # Recommended: limit resources to prevent runaway Chrome

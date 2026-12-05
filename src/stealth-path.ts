@@ -6,7 +6,7 @@
  * MIRROR WARNING: this same math lives in the cloud server tree at
  * src/server/browser/stealth-path.ts (the two trees ship separately and can't
  * share a module across the boundary). The copies MUST stay identical so
- * anti-detection tuning applies to both tunnel and server-side movement.
+ * the pointer moves the same way on the tunnel and on the server side.
  * src/server/browser/__tests__/bezier-drift.test.ts fails if they diverge.
  */
 

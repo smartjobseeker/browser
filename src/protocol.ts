@@ -149,8 +149,8 @@ export interface TunnelTypeTextResponse {
 }
 
 /** Server → Client: clear the focused input via OS-level select-all + delete.
- *  Uses xdotool / osascript / SendKeys instead of CDP so it doesn't trigger
- *  bot-detection on auth pages. */
+ *  Uses xdotool / osascript / SendKeys, the key events a keyboard produces,
+ *  instead of CDP. */
 export interface TunnelClearInput {
   type: "clearInput";
   stepId?: number;

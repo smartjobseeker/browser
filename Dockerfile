@@ -1,8 +1,8 @@
 # Smart Job Seeker — sjs-browser
 #
 # Provides Chrome + the SJS browser channel client in a single container.
-# Users run this on their NAS (TrueNAS, Synology, Unraid, QNAP) to scrape
-# with their home IP without needing a desktop app.
+# Users run this on their NAS (TrueNAS, Synology, Unraid, QNAP) to import
+# jobs with a browser of their own, without needing a desktop app.
 #
 # Services:
 #   - Chrome with CDP (headful via Xvfb, visible via VNC)
@@ -16,7 +16,7 @@
 #
 # Optional env vars:
 #   SJS_VNC_PORT        — VNC port (default 5900)
-#   SJS_PROXY_URL       — Residential proxy URL for Chrome
+#   SJS_PROXY_URL       — Proxy URL for Chrome
 #   SJS_VNC_PASSWORD    — VNC password (default "secret")
 #   SJS_BROWSER_CHANNEL — "stable" (default), a pinned tag like "v0.5.27",
 #                         or "disabled" to skip the bootstrap auto-update
@@ -61,7 +61,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxdamage1 libxfixes3 libxrandr2 libxshmfence1 xdg-utils \
     # Display and VNC
     xvfb x11vnc \
-    # Real X11 keypress injection (for typing on auth-protected sites)
+    # Real X11 key and mouse input
     xdotool \
     # X11 screen capture for debug screenshots (off the Chrome CDP queue,
     # so debug captures don't starve clickAt acks during login flows)

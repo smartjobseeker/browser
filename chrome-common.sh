@@ -159,7 +159,7 @@ CHROME_ARGS=(
   # Disable password manager prompts
   --password-store=basic
   --disable-save-password-bubble
-  # Anti-bot stealth flags
+  # No automation marker on pages (navigator.webdriver) and no infobar
   --disable-blink-features=AutomationControlled
   --disable-infobars
   # WebRTC leak prevention

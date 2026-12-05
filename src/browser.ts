@@ -80,10 +80,10 @@ let versionInfo: Record<string, unknown> | null = null;
 /**
  * Where the cursor sits in viewport CSS pixels after the most recent
  * click/move. Lets bezier paths start from the real last position instead
- * of teleporting to a fresh random origin between actions — the teleport
- * is a stronger bot fingerprint than a curved path alone fixes. Reset
- * between Chrome sessions, since each new browser window starts the
- * cursor at an unknown OS-cursor location anyway.
+ * of jumping to a fresh random origin between actions: a pointer keeps
+ * its place between a person's clicks. Reset between Chrome sessions,
+ * since each new browser window starts the cursor at an unknown
+ * OS-cursor location anyway.
  */
 let lastCursorPos: { x: number; y: number } | null = null;
 
@@ -353,7 +353,7 @@ async function attemptDirectPageCdp(
  * hung until the parent's 10s ack timer.
  *
  * Even a fresh per-call WS can hang: if the page navigates *while we are
- * connecting* (Upwork's search submit fires an SPA nav that tears down the
+ * connecting* (one board's search submit fires an SPA nav that tears down the
  * page target mid-click — run 1115), the socket never fires `open` and stalls
  * until the timeout, surfacing as an opaque "<label> timeout" that hides which
  * phase failed. So we split the budget: the connect phase gets its own short
@@ -404,10 +404,9 @@ async function withDirectPageCdp(
 // =============================================================================
 
 /**
- * Type a single character via xdotool — produces real X11 keypress events,
- * indistinguishable from manual keyboard input (or VNC keystrokes). CDP
- * Input.dispatchKeyEvent is fingerprintable by anti-bot scripts (Upwork,
- * for one); xdotool is not.
+ * Type a single character via xdotool: real X11 keypress events, the same
+ * ones manual keyboard input (or a VNC keystroke) produces. CDP
+ * Input.dispatchKeyEvent is the fallback (see handleTypeText).
  */
 function typeCharViaXdotool(ch: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -695,7 +694,7 @@ function pageToScreen(
  * page navigation). Linux-only; called from the docker container which
  * always has xdotool + Xvfb available.
  *
- * Movement follows a Bézier path with subtle tremor for stealth. All
+ * Movement follows a Bézier path with subtle tremor. All
  * mouse events plus modifier keydowns/keyups are issued in a single
  * xdotool invocation to avoid per-step process-spawn overhead.
  */
@@ -830,10 +829,9 @@ async function handleClickElement(
     const targetY = box.y + paddingY + Math.random() * (box.height - 2 * paddingY);
 
     // Start the bezier from the cursor's real last position so the path
-    // chains continuously between actions — a teleport-then-curve looks
-    // unmistakably scripted even when the curve itself is natural. Fall
-    // back to a random viewport point only on the first action of a
-    // session, when we don't yet know where the cursor sits.
+    // chains continuously between actions, as a pointer does in a person's
+    // hand. Fall back to a random viewport point only on the first action
+    // of a session, when we don't yet know where the cursor sits.
     const fromX = lastCursorPos?.x ?? 1280 * (0.2 + Math.random() * 0.6);
     const fromY = lastCursorPos?.y ?? 800 * (0.2 + Math.random() * 0.6);
     const pagePath = computeBezierPath(fromX, fromY, targetX, targetY);
@@ -845,9 +843,9 @@ async function handleClickElement(
     // Arm a one-shot click listener on the target element in an isolated
     // world. Resolves when the real DOM click event lands — direct positive
     // signal that the OS mouse event reached the right element. Isolated
-    // world keeps the listener and globals invisible to page scripts; the
-    // click event itself stays isTrusted=true since it originates from
-    // xdotool's real X11 input. See discussion in tracking notes.
+    // world keeps the listener and its globals apart from the page's own
+    // scripts; the click event is a real input event (isTrusted=true),
+    // since it originates from xdotool's X11 input.
     let listenerCtxId: number | null = null;
     try {
       const { frameTree } = await cdpCall<{ frameTree: { frame: { id: string } } }>(
