@@ -8,7 +8,7 @@
 #   - Chrome with CDP (headful via Xvfb, visible via VNC)
 #   - VNC on port 5900 (for manual intervention via noVNC/VNC client)
 #   - bootstrap.sh, which on startup fetches the latest signed release
-#     tarball from gitaarik/sjs-browser, verifies it, and runs it
+#     tarball from smartjobseeker/browser, verifies it, and runs it
 #
 # Required env vars:
 #   SJS_SERVER_URL  — WebSocket tunnel URL (e.g., wss://www.smartjobseeker.com/tunnel)

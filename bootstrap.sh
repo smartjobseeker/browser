@@ -2,7 +2,7 @@
 # Bootstrap auto-update for sjs-browser.
 #
 # On container start: try to fetch the latest signed release tarball from
-# https://github.com/gitaarik/sjs-browser/releases/latest, verify the
+# https://github.com/smartjobseeker/browser/releases/latest, verify the
 # signature against the public key baked into the image at
 # /sjs-browser/release.pub, extract it under /data/app/<version>/, and
 # point the /data/app/current symlink at it. Then exec the runtime from
@@ -18,7 +18,7 @@
 set -euo pipefail
 
 CHANNEL="${SJS_BROWSER_CHANNEL:-stable}"
-REPO="${SJS_BROWSER_REPO:-gitaarik/sjs-browser}"
+REPO="${SJS_BROWSER_REPO:-smartjobseeker/browser}"
 APPS_DIR="/data/app"
 PUBKEY="/sjs-browser/release.pub"
 BAKED_DIR="/sjs-browser"

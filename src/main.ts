@@ -81,7 +81,7 @@ console.log("============================================");
 // updates on host-driven restarts (reboot, daemon restart, healthcheck
 // failure, manual `docker compose restart`).
 const watchdogChannel = process.env.SJS_BROWSER_CHANNEL ?? "stable";
-const watchdogRepo = process.env.SJS_BROWSER_REPO ?? "gitaarik/sjs-browser";
+const watchdogRepo = process.env.SJS_BROWSER_REPO ?? "smartjobseeker/browser";
 const WATCHDOG_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 if (watchdogChannel !== "disabled" && buildVersion !== "unknown") {
