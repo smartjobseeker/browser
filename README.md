@@ -3,8 +3,8 @@
 The **sjs-browser** Docker image — the [Smart Job Seeker](https://smartjobseeker.com)
 browser client that runs on a NAS or home server and connects to SJS over a
 long-lived WebSocket channel. It drives a real Chrome instance with your home
-IP, so scraping happens on your own device instead of a shared cloud pool. The
-desktop equivalent is [sjs-desktop](https://github.com/gitaarik/sjs-desktop).
+IP, so job imports run on your own device instead of a shared cloud pool. The
+desktop equivalent is [sjs-desktop](https://github.com/smartjobseeker/desktop).
 
 This repository contains the **full source** of that client, plus the workflow
 that builds and signs every release. It is the code your NAS actually runs —
@@ -14,7 +14,7 @@ and tarball were built from it.
 ## Trust model
 
 Smart Job Seeker's design keeps the **client on your device open** and the
-**scraping intelligence on the server proprietary**:
+**import logic on the server proprietary**:
 
 - **This client is open source.** Everything that runs on your hardware —
   Chrome launch flags, the CDP bridge, the tunnel connection, the VNC relay —
@@ -24,8 +24,8 @@ Smart Job Seeker's design keeps the **client on your device open** and the
   the signature against the public key baked into the image
   (`/sjs-browser/release.pub`, also published below) before running any update.
 - **The server is proprietary.** Match scoring, run orchestration, and the
-  anti-detection tuning that drives the browser live server-side and are not
-  part of this repo.
+  logic that drives the browser live server-side and are not part of this
+  repo.
 
 ## What's here
 
@@ -65,7 +65,7 @@ first:
 ### How the app-code auto-update works
 
 On startup the in-container bootstrap fetches the
-[latest signed release](https://github.com/gitaarik/sjs-browser/releases/latest),
+[latest signed release](https://github.com/smartjobseeker/browser/releases/latest),
 verifies its minisign signature against the public key baked into the image,
 extracts it under `/data/app/<version>/`, and atomically swaps
 `/data/app/current` to point at it. The runtime exec's from that directory.
@@ -148,7 +148,7 @@ If an update breaks something, pin the channel to the last known good release
 and restart — the bootstrap fetches it (or uses the disk cache) and stays
 there until you set the channel back to `stable`. Release tags are immutable,
 so any prior tarball is always fetchable; all versions are listed at
-<https://github.com/gitaarik/sjs-browser/releases>.
+<https://github.com/smartjobseeker/browser/releases>.
 
 ## Verifying a release
 
