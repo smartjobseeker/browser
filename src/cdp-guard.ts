@@ -12,15 +12,25 @@
  *
  * Nothing the server does needs those, so they stop here:
  *
+ * - only the command families that work inside pages are run
+ *   (`PAGE_DOMAINS`); a family this file does not know is refused, so a new
+ *   one in a later browser version starts out closed;
  * - an address that is not a web address is not opened (`file:`, `chrome:`,
  *   `view-source:`, `javascript:` and the rest);
- * - no file from this machine is attached to a page;
+ * - no file from this machine is attached to a page, by an upload field or
+ *   by a drag;
  * - no page is granted a permission (clipboard, camera, location);
+ * - no page is handed the protocol itself, which would let it send commands
+ *   around this file;
  * - downloads are switched off for the run, wherever the server asked them
  *   to go.
  *
  * What stays: everything inside the pages of the import's own profile,
  * cookies included. That profile is the server's workplace.
+ *
+ * The bridge sends the browser the command as this file read it, written out
+ * again, and drops what it cannot read, so the browser never gets a command
+ * in a form that was not inspected.
  *
  * In this image the machine around the browser is the container: its files
  * hold the device key and every profile's sign-ins.
@@ -44,6 +54,55 @@ export type GuardVerdict =
   /** Do not send it; answer the server with `reason` as the error. */
   | { action: "refuse"; reason: string };
 
+/**
+ * The command families that act inside pages and the browser's own windows.
+ * The first group is what the automation library sends (read from its
+ * source) and what the server sends itself; the second is page-scoped
+ * families a later version may start using. Left out on purpose: FileSystem,
+ * Extensions, SystemInfo, Tethering, PWA, Cast, DeviceAccess and the like,
+ * which reach the machine or the network around the browser.
+ */
+const PAGE_DOMAINS = new Set([
+  "Accessibility",
+  "Browser",
+  "CSS",
+  "Console",
+  "DOM",
+  "Debugger",
+  "Emulation",
+  "Fetch",
+  "HeapProfiler",
+  "IO",
+  "Input",
+  "Inspector",
+  "Log",
+  "Network",
+  "Page",
+  "Profiler",
+  "Runtime",
+  "Security",
+  "Storage",
+  "Target",
+  "Tracing",
+
+  "Animation",
+  "Audits",
+  "CacheStorage",
+  "DOMDebugger",
+  "DOMSnapshot",
+  "DOMStorage",
+  "IndexedDB",
+  "LayerTree",
+  "Media",
+  "Overlay",
+  "Performance",
+  "PerformanceTimeline",
+  "Schema",
+  "ServiceWorker",
+  "WebAudio",
+  "WebAuthn",
+]);
+
 /** Schemes a run may open. `about:` and `data:` are how a blank or built page starts. */
 const WEB_SCHEMES = new Set(["http:", "https:", "about:", "data:", "blob:"]);
 
@@ -52,6 +111,8 @@ const ADDRESS_COMMANDS = new Set([
   "Page.navigate",
   "Target.createTarget",
   "Network.loadNetworkResource",
+  // May point a request the page made at another address.
+  "Fetch.continueRequest",
 ]);
 
 const REFUSED: Record<string, string> = {
@@ -59,6 +120,10 @@ const REFUSED: Record<string, string> = {
   "Page.handleFileChooser": "this device does not attach its files to a page",
   "Browser.grantPermissions": "this device does not grant pages permissions",
   "Browser.setPermission": "this device does not grant pages permissions",
+  // Gives a page a way to send commands itself, past this file.
+  "Target.exposeDevToolsProtocol": "this device does not hand a page the browser's controls",
+  // Points the browser at other debugging endpoints on the network.
+  "Target.setRemoteLocations": "this device does not look for other browsers",
 };
 
 const DOWNLOAD_COMMANDS = new Set(["Browser.setDownloadBehavior", "Page.setDownloadBehavior"]);
@@ -76,9 +141,25 @@ function isWebAddress(url: string): boolean {
 /** Decide what happens to one command from the server. */
 export function guardCommand(command: CdpCommand): GuardVerdict {
   const method = command.method;
-  if (!method) return { action: "pass" };
+  // A reply or an event has no method, and the server sends neither; the
+  // browser ignores it.
+  if (method === undefined) return { action: "pass" };
+  if (typeof method !== "string") {
+    return { action: "refuse", reason: "this device runs named commands only" };
+  }
 
-  if (method in REFUSED) return { action: "refuse", reason: REFUSED[method] };
+  if (!PAGE_DOMAINS.has(method.split(".")[0])) {
+    return { action: "refuse", reason: "this device runs commands for pages only" };
+  }
+  if (Object.hasOwn(REFUSED, method)) return { action: "refuse", reason: REFUSED[method] };
+
+  if (method === "Input.dispatchDragEvent") {
+    // A drag can carry file paths, which the page then reads as files.
+    const files = (command.params?.data as { files?: unknown } | undefined)?.files;
+    if (Array.isArray(files) && files.length > 0) {
+      return { action: "refuse", reason: "this device does not attach its files to a page" };
+    }
+  }
 
   if (ADDRESS_COMMANDS.has(method)) {
     const url = command.params?.url;

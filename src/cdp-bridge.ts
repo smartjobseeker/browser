@@ -101,18 +101,22 @@ export function createCdpBridge(options: CdpBridgeOptions): Promise<CdpBridge> {
           const msg = JSON.parse(rawData.toString());
 
           if (msg.type === "cdp" && chromeWs.readyState === WebSocket.OPEN) {
-            let cdpData = msg.data;
-            let parsed: CdpCommand | null = null;
+            // The browser gets the command as it was read here, written
+            // out again: never the server's own bytes, which another parser
+            // could read differently. What cannot be read is not passed on.
+            let parsed: unknown;
             try {
               parsed = JSON.parse(msg.data);
             } catch {
-              /* not JSON: relayed as it came */
+              parsed = null;
             }
-            if (parsed && typeof parsed === "object") {
-              const allowed = guarded(parsed);
-              if (!allowed) return;
-              if (allowed !== parsed) cdpData = JSON.stringify(allowed);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+              console.log("[CDP Bridge] Dropped a message from the server that is not a command");
+              return;
             }
+            const allowed = guarded(parsed as CdpCommand);
+            if (!allowed) return;
+            let cdpData = JSON.stringify(allowed);
             try {
               const cdp = JSON.parse(cdpData);
               if (cdp.method === "Runtime.runIfWaitingForDebugger" && cdp.sessionId) {
@@ -142,17 +146,10 @@ export function createCdpBridge(options: CdpBridgeOptions): Promise<CdpBridge> {
             serverToChrome++;
             serverToChromeBytes += msg.data.length;
           } else if (msg.type === "cdpBinary" && chromeWs.readyState === WebSocket.OPEN) {
-            const buf = Buffer.from(msg.data, "base64");
-            // A command sent as a binary frame is a command all the same.
-            try {
-              const cdp = JSON.parse(buf.toString("utf-8")) as CdpCommand;
-              if (cdp && typeof cdp === "object" && cdp.method && guarded(cdp) !== cdp) return;
-            } catch {
-              /* not a command */
-            }
-            chromeWs.send(buf);
-            serverToChrome++;
-            serverToChromeBytes += buf.length;
+            // Commands are text. A binary frame from the server cannot be
+            // read here the way the browser would read it, so it is not
+            // passed on. The browser's own binary frames still go up.
+            console.log("[CDP Bridge] Dropped a binary frame from the server");
           }
         } catch (err) {
           console.log(

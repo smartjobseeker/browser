@@ -47,6 +47,21 @@ describe("addresses", () => {
     assert.equal(navigate("etc/passwd").action, "refuse");
   });
 
+  it("holds for a request the server points somewhere else", () => {
+    assert.equal(
+      guardCommand({
+        id: 30,
+        method: "Fetch.continueRequest",
+        params: { requestId: "r", url: "file:///etc/passwd" },
+      }).action,
+      "refuse",
+    );
+    assert.deepEqual(
+      guardCommand({ id: 31, method: "Fetch.continueRequest", params: { requestId: "r" } }),
+      { action: "pass" },
+    );
+  });
+
   it("holds for a new tab and for a resource loaded by address", () => {
     assert.equal(
       guardCommand({ id: 2, method: "Target.createTarget", params: { url: "file:///etc/passwd" } })
@@ -85,6 +100,17 @@ describe("this machine's files and permissions", () => {
     assert.equal(verdict.action, "refuse");
   });
 
+  it("attaches no local file by a drag either, and lets a drag without files through", () => {
+    const drag = (files: string[]) =>
+      guardCommand({
+        id: 32,
+        method: "Input.dispatchDragEvent",
+        params: { type: "drop", x: 1, y: 1, data: { items: [], files, dragOperationsMask: 1 } },
+      });
+    assert.equal(drag(["/home/alex/.ssh/id_ed25519"]).action, "refuse");
+    assert.deepEqual(drag([]), { action: "pass" });
+  });
+
   it("grants no page a permission", () => {
     for (const method of ["Browser.grantPermissions", "Browser.setPermission"]) {
       assert.equal(guardCommand({ id: 8, method, params: {} }).action, "refuse", method);
@@ -120,6 +146,50 @@ describe("this machine's files and permissions", () => {
   });
 });
 
+describe("ways around this file", () => {
+  it("does not hand a page the protocol", () => {
+    assert.equal(
+      guardCommand({ id: 33, method: "Target.exposeDevToolsProtocol", params: { targetId: "t" } })
+        .action,
+      "refuse",
+    );
+    assert.equal(
+      guardCommand({ id: 34, method: "Target.setRemoteLocations", params: { locations: [] } })
+        .action,
+      "refuse",
+    );
+  });
+
+  it("runs no command family that reaches outside pages, known or new", () => {
+    for (const method of [
+      "FileSystem.getDirectory",
+      "Extensions.loadUnpacked",
+      "SystemInfo.getInfo",
+      "Tethering.bind",
+      "PWA.launchFilesInApp",
+      "SomethingNew.doIt",
+      "noDomain",
+      "",
+    ]) {
+      assert.equal(guardCommand({ id: 35, method, params: {} }).action, "refuse", method);
+    }
+  });
+
+  it("is not fooled by a name that is also a property of every object", () => {
+    for (const method of ["constructor", "toString", "__proto__", "Page.constructor"]) {
+      const verdict = guardCommand({ id: 36, method });
+      assert.equal(verdict.action, method.startsWith("Page.") ? "pass" : "refuse", method);
+    }
+  });
+
+  it("refuses a command whose name is not text", () => {
+    assert.equal(
+      guardCommand({ id: 37, method: ["Page.navigate"] as unknown as string }).action,
+      "refuse",
+    );
+  });
+});
+
 describe("everything else", () => {
   it("passes: the pages of the run are the server's to drive", () => {
     for (const method of [
@@ -129,6 +199,10 @@ describe("everything else", () => {
       "Network.getCookies",
       "Target.setAutoAttach",
       "Page.captureScreenshot",
+      "Accessibility.getFullAXTree",
+      "Emulation.setDeviceMetricsOverride",
+      "Fetch.enable",
+      "Storage.getCookies",
     ]) {
       assert.deepEqual(guardCommand({ id: 11, method, params: {} }), { action: "pass" }, method);
     }

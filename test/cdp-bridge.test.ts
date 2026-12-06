@@ -147,13 +147,24 @@ describe("relaying", () => {
     });
   });
 
-  it("passes binary from the server to the browser", async () => {
+  it("does not pass binary from the server on: commands are text", async () => {
     tunnel
       .socket()
       .send(JSON.stringify({ type: "cdpBinary", data: Buffer.from("abc").toString("base64") }));
-    await until(() => chrome.received.length === 1, "the frame");
+    fromServer({ id: 6, method: "Page.enable" });
+    await until(() => chrome.received.length === 1, "the command after it");
 
-    assert.deepEqual(chrome.received[0], Buffer.from("abc"));
+    assert.deepEqual(chrome.received, [{ id: 6, method: "Page.enable" }]);
+  });
+
+  it("does not pass on what it cannot read as a command", async () => {
+    for (const data of ["not json", '"a string"', "[1,2]", "null"]) {
+      tunnel.socket().send(JSON.stringify({ type: "cdp", data }));
+    }
+    fromServer({ id: 7, method: "Page.enable" });
+    await until(() => chrome.received.length === 1, "the command after them");
+
+    assert.deepEqual(chrome.received, [{ id: 7, method: "Page.enable" }]);
   });
 
   it("leaves messages that are not for the browser alone", async () => {
@@ -211,7 +222,7 @@ describe("what the device refuses", () => {
     assert.equal(relayedToServer()[0].id, 22);
   });
 
-  it("refuses the same command sent as a binary frame", async () => {
+  it("does not pass the same command on when it comes as a binary frame", async () => {
     const command = { id: 23, method: "Page.navigate", params: { url: "file:///etc/passwd" } };
     tunnel.socket().send(
       JSON.stringify({
@@ -219,10 +230,32 @@ describe("what the device refuses", () => {
         data: Buffer.from(JSON.stringify(command)).toString("base64"),
       }),
     );
+    fromServer({ id: 26, method: "Page.enable" });
+    await until(() => chrome.received.length === 1, "the command after it");
+
+    assert.deepEqual(chrome.received, [{ id: 26, method: "Page.enable" }]);
+  });
+
+  it("sends the browser what it inspected, not the server's own bytes", async () => {
+    // The same key twice: this side reads the last one. Passed on as it came,
+    // a browser that read the first would run a command nobody inspected.
+    const raw = '{"id":27,"method":"Page.enable","params":{},"method":"Page.reload"}';
+    tunnel.socket().send(JSON.stringify({ type: "cdp", data: raw }));
+    await until(() => chrome.received.length === 1, "the command");
+
+    assert.deepEqual(chrome.received, [{ id: 27, method: "Page.reload", params: {} }]);
+  });
+
+  it("runs no command family that reaches outside pages", async () => {
+    fromServer({ id: 28, method: "SystemInfo.getInfo" });
     await until(() => relayedToServer().length === 1, "the answer");
     await sleep(100);
 
     assert.deepEqual(chrome.received, []);
+    assert.match(
+      (relayedToServer()[0].error as { message: string }).message,
+      /commands for pages only/,
+    );
   });
 
   it("switches downloads off whatever the server asked", async () => {
