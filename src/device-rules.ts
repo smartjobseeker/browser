@@ -22,7 +22,7 @@
  * Both are the browser's for as long as the connection that set them stays
  * open. So this connection lives as long as the browser session, and the
  * client stops typing and clicking through the system when it is gone
- * (`holding`).
+ * (`holding`). A tab that will not take the rule is closed.
  *
  * New tabs, the frames of other sites inside them and the tabs a link opens
  * are held by the browser until the rules are in place for them
@@ -75,12 +75,14 @@ const SESSION_GONE = -32001;
 
 interface Tracked {
   what: string;
-  /** A failure means the rule is not in place where it matters. */
+  /** A failure before the rules are reported fails the start. */
   required: boolean;
-  /** Sent before the rules were reported as holding, which waits for it. */
-  beforeStart: boolean;
+  /** The report that the rules hold waits for this answer. */
+  blocksStart: boolean;
   /** A refusal that is no news, by its wording. */
   expected?: RegExp;
+  /** The tab this was for: closed when it will not take the rule. */
+  targetId?: string;
 }
 
 /**
@@ -138,11 +140,26 @@ export function openDeviceRules(
       method: string,
       params: Record<string, unknown>,
       sessionId?: string,
-      track?: { what: string; required: boolean; expected?: RegExp },
+      track?: {
+        what: string;
+        required?: boolean;
+        expected?: RegExp;
+        targetId?: string;
+        /** False for an answer a tab on hold may not give until it runs. */
+        awaitAtStart?: boolean;
+      },
     ) => {
       if (ws.readyState !== WebSocket.OPEN) return;
       const id = nextId++;
-      if (track) tracked.set(id, { ...track, beforeStart: !started });
+      if (track) {
+        tracked.set(id, {
+          what: track.what,
+          required: track.required ?? false,
+          blocksStart: !started && track.awaitAtStart !== false,
+          expected: track.expected,
+          targetId: track.targetId,
+        });
+      }
       ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     };
 
@@ -167,7 +184,7 @@ export function openDeviceRules(
 
     const startedIfConfirmed = () => {
       if (started || failed || !holdAnswered) return;
-      for (const entry of tracked.values()) if (entry.beforeStart) return;
+      for (const entry of tracked.values()) if (entry.blocksStart) return;
       started = true;
       holding = true;
       clearTimeout(timer);
@@ -177,10 +194,12 @@ export function openDeviceRules(
 
     const onAttached = (params: {
       sessionId?: unknown;
-      targetInfo?: { browserContextId?: unknown };
+      targetInfo?: { browserContextId?: unknown; targetId?: unknown };
     }) => {
       const sessionId = params.sessionId;
       if (typeof sessionId !== "string") return;
+      const targetId =
+        typeof params.targetInfo?.targetId === "string" ? params.targetInfo.targetId : undefined;
 
       // A context the server made has its own download setting. Sent before
       // the release below, on the same connection, so it is in place before
@@ -191,10 +210,16 @@ export function openDeviceRules(
         refuseDownloads(contextId);
       }
 
-      send("Page.enable", {}, sessionId);
+      // The setting does nothing without the page family switched on, so
+      // both answers count: a tab that refuses either is closed (below).
+      send("Page.enable", {}, sessionId, {
+        what: "switch the page family on for the device",
+        targetId,
+        awaitAtStart: false,
+      });
       send("Page.setInterceptFileChooserDialog", { enabled: true }, sessionId, {
         what: "keep file dialogs shut",
-        required: false,
+        targetId,
       });
       // Frames of other sites and workers are targets of their own, found
       // through the tab they belong to.
@@ -245,6 +270,12 @@ export function openDeviceRules(
             entry.expected?.test(why) === true;
           if (entry.required || !expected) {
             log(`[Device rules] The browser would not ${entry.what}: ${why}`);
+          }
+          // Not a worker without pages and not a tab that is gone: a tab
+          // the rule is not in place for. It does not stay open.
+          if (!expected && entry.targetId) {
+            log("[Device rules] Closing the tab that would not take the rule");
+            send("Target.closeTarget", { targetId: entry.targetId });
           }
         }
         startedIfConfirmed();

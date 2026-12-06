@@ -17,6 +17,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createCdpBridge } from "./cdp-bridge.js";
 import { guardCommand } from "./cdp-guard.js";
 import { openDeviceRules, type DeviceRules } from "./device-rules.js";
+import { isPlainText, somePageHasKeyboardFocus } from "./page-focus.js";
 import { startVncRelay, handleVncData, stopVncRelay } from "./vnc-relay.js";
 import type { ClientMessage, ServerMessage } from "./protocol.js";
 import { TunnelConnection } from "./tunnel-connection.js";
@@ -549,13 +550,49 @@ function pressKeyViaXdotool(key: string): Promise<void> {
   });
 }
 
+/**
+ * Enter delivered to the page through the browser, for when no page has the
+ * keyboard at the moment Enter is due (page-focus.ts).
+ */
+async function pressEnterThroughBrowser(): Promise<void> {
+  await withDirectPageCdp("typeText", 10_000, async (pageWs, nextId) => {
+    pageWs.send(
+      JSON.stringify({
+        id: nextId(),
+        method: "Input.dispatchKeyEvent",
+        params: { type: "keyDown", key: "Enter", code: "Enter", text: "\r" },
+      }),
+    );
+    pageWs.send(
+      JSON.stringify({
+        id: nextId(),
+        method: "Input.dispatchKeyEvent",
+        params: { type: "keyUp", key: "Enter", code: "Enter" },
+      }),
+    );
+  });
+}
+
 async function handleTypeText(
   text: string,
   charDelayMs: number,
   submitAfter = false,
 ): Promise<void> {
+  // The system gives typed text to whatever has the keyboard, and in the
+  // address bar text is an address (page-focus.ts). Through xdotool only
+  // when the text is text and a page has the keyboard.
+  let viaKeyboard = process.platform === "linux";
+  if (viaKeyboard && !isPlainText(text)) {
+    log("The text holds a control character, typing via CDP");
+    viaKeyboard = false;
+  }
+  if (viaKeyboard && !(await somePageHasKeyboardFocus(CDP_PORT))) {
+    log("No page has the keyboard focus, typing via CDP");
+    viaKeyboard = false;
+  }
+
   // Linux container — prefer xdotool for real X11 keypress events
-  if (process.platform === "linux") {
+  if (viaKeyboard) {
     try {
       for (const ch of text) {
         await typeCharViaXdotool(ch);
@@ -567,7 +604,13 @@ async function handleTypeText(
       }
       if (submitAfter) {
         if (text) await new Promise((r) => setTimeout(r, 80 + Math.random() * 60));
-        await pressKeyViaXdotool("Return");
+        // Asked again: Enter is what opens an address, should the focus
+        // have left the page while the text was typed.
+        if (await somePageHasKeyboardFocus(CDP_PORT)) await pressKeyViaXdotool("Return");
+        else {
+          log("No page has the keyboard focus, Enter via CDP");
+          await pressEnterThroughBrowser();
+        }
       }
       log(
         `Typed ${text.length} chars via xdotool${submitAfter ? " + Enter" : ""} (${charDelayMs}ms/char)`,
@@ -1806,12 +1849,18 @@ async function handleStartSession(_config: {
 
     // Create CDP bridge
     log("Creating CDP bridge...");
-    currentCdpBridge = await createCdpBridge({
+    const sessionBridge = await createCdpBridge({
       cdpWsUrl,
       tunnelWs: conn!.rawSocket,
       // No-op for NAS: no window to minimize/restore
       onNewTarget: () => {},
     });
+    // The rules may have gone while the bridge was opening.
+    if (!deviceRules?.holding || deviceRulesUrl !== cdpWsUrl) {
+      sessionBridge.close();
+      throw new Error("the device's rules did not stay in the browser");
+    }
+    currentCdpBridge = sessionBridge;
 
     // Tell the server Chrome is ready
     send({
@@ -1912,12 +1961,18 @@ async function handleReleaseCdp(): Promise<void> {
   // Reopen with a fresh CDP session. The device's own rules are not the
   // server's state and stay as they are.
   try {
-    await ensureDeviceRules();
-    currentCdpBridge = await createCdpBridge({
+    await ensureDeviceRules(cdpWsUrl);
+    const freshBridge = await createCdpBridge({
       cdpWsUrl,
       tunnelWs: conn.rawSocket,
       onNewTarget: () => {},
     });
+    // The rules may have gone while the bridge was opening.
+    if (!deviceRules?.holding || deviceRulesUrl !== cdpWsUrl) {
+      freshBridge.close();
+      throw new Error("the device's rules did not stay in the browser");
+    }
+    currentCdpBridge = freshBridge;
     log("CDP bridge reconnected (fresh session)");
     // Same check for a stopSession that arrived during the reconnect: it
     // closes this bridge next, so reloading every page first is wasted.

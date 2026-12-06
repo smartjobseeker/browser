@@ -287,7 +287,7 @@ describe("a tab that opens later", () => {
     assert.deepEqual(logged, []);
   });
 
-  it("says so when the browser will not keep a page's file dialog shut", async () => {
+  it("closes a tab the browser will not keep the file dialog shut for", async () => {
     rules = await open();
     logged = [];
     respond = (command) =>
@@ -295,9 +295,50 @@ describe("a tab that opens later", () => {
         ? reply(command, { error: { code: -32000, message: "Internal error" } })
         : reply(command);
     attached("tab-5");
-    await until(() => logged.length === 1, "the log line");
+    await until(
+      () => received.some((command) => command.method === "Target.closeTarget"),
+      "the close",
+    );
 
     assert.match(logged[0], /would not keep file dialogs shut: Internal error/);
+    assert.deepEqual(received.find((command) => command.method === "Target.closeTarget")?.params, {
+      targetId: "target-of-tab-5",
+    });
+  });
+
+  it("closes a tab that will not switch its page family on, which the setting needs", async () => {
+    rules = await open();
+    respond = (command) =>
+      command.method === "Page.enable"
+        ? reply(command, { error: { code: -32000, message: "Internal error" } })
+        : reply(command);
+    attached("tab-8");
+    await until(
+      () => received.some((command) => command.method === "Target.closeTarget"),
+      "the close",
+    );
+
+    assert.deepEqual(received.find((command) => command.method === "Target.closeTarget")?.params, {
+      targetId: "target-of-tab-8",
+    });
+  });
+
+  it("leaves a tab that closed by itself alone", async () => {
+    rules = await open();
+    logged = [];
+    respond = (command) =>
+      command.sessionId
+        ? reply(command, { error: { code: -32001, message: "Session with given id not found." } })
+        : reply(command);
+    attached("tab-9");
+    await until(() => sentTo("tab-9").length === 4, "the tab's commands");
+    await sleep(50);
+
+    assert.equal(
+      received.some((command) => command.method === "Target.closeTarget"),
+      false,
+    );
+    assert.deepEqual(logged, []);
   });
 });
 
