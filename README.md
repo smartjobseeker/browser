@@ -35,6 +35,7 @@ Smart Job Seeker's design keeps the **client on your device open** and the
 | `Dockerfile` | Builds the image: Chrome + Xvfb + VNC + the client |
 | `bootstrap.sh` | On-start auto-update: fetch → verify signature → run latest |
 | `entrypoint.sh`, `chrome-common.sh` | Container startup + Chrome supervisor |
+| `scripts/chrome-pin.sh` | Checks and bumps the pinned Chrome version |
 | `release.pub` | minisign public key for verifying release tarballs |
 | `docker-compose.example.yml` | Starting point for your own deployment |
 
@@ -98,9 +99,10 @@ docker compose pull
 docker compose up -d
 ```
 
-You only need this every few months, or when there's a security advisory you
-want to follow promptly. Chrome bumps only happen on image pulls, not on
-app-code auto-updates.
+Chrome's security fixes reach you only this way: a new Chrome means a new
+image, never an app-code auto-update. Each image pins the stable Chrome of its
+day, so pull when a new image is out (your platform's auto-update does it for
+you), and at least every month or two.
 
 If your platform has a built-in image-update flow, use it:
 
@@ -177,6 +179,11 @@ docker build -t sjs-browser .
 
 The build context is this repository root. Type-check the client with
 `npm install && npx tsc --noEmit`.
+
+The Dockerfile pins Chrome to one version and its checksum.
+`scripts/chrome-pin.sh check` says whether Google's stable release has moved
+past it (a weekly workflow runs that), and `scripts/chrome-pin.sh update`
+rewrites the pin.
 
 ## License
 

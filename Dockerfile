@@ -91,36 +91,38 @@ RUN MINISIGN_ARCH=$(case "$TARGETARCH" in amd64) echo x86_64;; arm64) echo aarch
     && install -m 0755 "/tmp/minisign-linux/${MINISIGN_ARCH}/minisign" /usr/local/bin/minisign \
     && rm -rf /tmp/minisign-linux
 
-# Install Google Chrome, pinned to the version patchright drives.
+# Install Google Chrome, pinned to one version and to its bytes.
 #
-# WHY PINNED: patchright is pinned (^1.61.1) and targets Chromium
-# 149.0.7827.55. An unpinned `google-chrome-stable` walks away from that on
-# every rebuild, silently — a rebuild on 2026-08-07 moved this image from
-# 149.0.7827.53 to 150.0.7871.114, leaving the browser a major version ahead of
-# the library driving it, with nothing in the build to say so.
+# WHICH VERSION: the current stable release, so the browser that renders pages
+# from anywhere has the security fixes of the day. `scripts/chrome-pin.sh
+# update` rewrites the two lines below from Google's package index, and the
+# weekly "Chrome pin" workflow fails when stable has moved on, which is the
+# reminder to bump and release an image.
 #
-# 150 is a particularly bad place to land: upstream Playwright went 149 (1.61)
-# straight to 151 (1.62) and skipped it, so no release of either library was
-# ever built against it.
+# It used to be pinned to the build the server's automation library
+# (patchright) was made for, and then stayed there: the library moved on to
+# 156, the image sat at 149, nine majors behind stable by 2026-12. The library
+# drives newer browsers fine (the desktop app follows stable daily, the dev
+# image ran 157 through the whole browser test suite), so being current wins.
+# After a bump, drive the built image once with the server's library before
+# releasing (docs/SELF-HOSTED-BROWSER.md in the ops repo has the steps).
+#
+# WHY PINNED AT ALL: an unpinned `google-chrome-stable` changes on every
+# rebuild with nothing in the build to say so. A pin makes a new browser a
+# commit, and a release that someone tried.
 #
 # WHY A POOL .deb RATHER THAN `apt-get install pkg=<version>`: Google's apt repo
 # only ever indexes the CURRENT release, so a version pin against it works for
 # about a week and then fails permanently. The versioned .deb stays in the pool.
-# That decay has already started here — patchright's exact target, .55, is gone;
-# .53 is the only 149 build Google still serves.
 #
 # The checksum is not ceremony. Pinning a version without pinning the bytes
 # leaves a browser binary — the thing that renders untrusted pages — resolved by
 # hostname alone.
 #
-# BUMPING: match the major that the pinned patchright expects, readable from
-# node_modules/patchright-core/browsers.json. Expect 151 next, not 150.
-#
-# amd64 only, unchanged: Google ships no arm64 Chrome for Linux, and the repo
-# line this replaces was already `arch=amd64`. The guard makes that explicit
-# instead of surfacing as "Unable to locate package" four layers on.
-ARG CHROME_VERSION=149.0.7827.53-1
-ARG CHROME_SHA256=8aa34d8c9cbd5a37b98dca49ad0607bbf819a6d681c19834599cdb65329498f8
+# amd64 only: Google ships no arm64 Chrome for Linux. The guard makes that
+# explicit instead of surfacing as "Unable to locate package" four layers on.
+ARG CHROME_VERSION=158.0.8127.107-1
+ARG CHROME_SHA256=fad824640cf22c30d0107952e4fa725da307e249e3401ffce67106e9229d6c78
 RUN set -eu \
     && case "$TARGETARCH" in \
          amd64) ;; \
