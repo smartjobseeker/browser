@@ -113,6 +113,7 @@ const ADDRESS_COMMANDS = new Set([
   "Network.loadNetworkResource",
   // May point a request the page made at another address.
   "Fetch.continueRequest",
+  "Network.continueInterceptedRequest",
 ]);
 
 const REFUSED: Record<string, string> = {
@@ -124,6 +125,9 @@ const REFUSED: Record<string, string> = {
   "Target.exposeDevToolsProtocol": "this device does not hand a page the browser's controls",
   // Points the browser at other debugging endpoints on the network.
   "Target.setRemoteLocations": "this device does not look for other browsers",
+  // Carries another command as text, which nothing here would have read.
+  // The automation library addresses a tab by session id instead.
+  "Target.sendMessageToTarget": "this device runs no command wrapped in another",
 };
 
 const DOWNLOAD_COMMANDS = new Set(["Browser.setDownloadBehavior", "Page.setDownloadBehavior"]);

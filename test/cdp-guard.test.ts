@@ -60,6 +60,14 @@ describe("addresses", () => {
       guardCommand({ id: 31, method: "Fetch.continueRequest", params: { requestId: "r" } }),
       { action: "pass" },
     );
+    assert.equal(
+      guardCommand({
+        id: 38,
+        method: "Network.continueInterceptedRequest",
+        params: { interceptionId: "i", url: "file:///etc/passwd" },
+      }).action,
+      "refuse",
+    );
   });
 
   it("holds for a new tab and for a resource loaded by address", () => {
@@ -156,6 +164,24 @@ describe("ways around this file", () => {
     assert.equal(
       guardCommand({ id: 34, method: "Target.setRemoteLocations", params: { locations: [] } })
         .action,
+      "refuse",
+    );
+  });
+
+  it("does not run a command that is wrapped inside another", () => {
+    assert.equal(
+      guardCommand({
+        id: 39,
+        method: "Target.sendMessageToTarget",
+        params: {
+          sessionId: "s",
+          message: JSON.stringify({
+            id: 1,
+            method: "Page.navigate",
+            params: { url: "file:///etc/passwd" },
+          }),
+        },
+      }).action,
       "refuse",
     );
   });
