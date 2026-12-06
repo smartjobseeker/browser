@@ -22,8 +22,14 @@
  * - no page is granted a permission (clipboard, camera, location);
  * - no page is handed the protocol itself, which would let it send commands
  *   around this file;
- * - downloads are switched off for the run, wherever the server asked them
- *   to go.
+ * - the server's download setting never reaches the browser: the device
+ *   refuses downloads itself (device-rules.ts) and the server is told its
+ *   command ran;
+ * - the server cannot switch the system's file dialog back on for a page.
+ *
+ * What a command cannot decide is in device-rules.ts: the file dialog a
+ * click opens and the download a page starts, which the device switches off
+ * in the browser over a connection of its own.
  *
  * What stays: everything inside the pages of the import's own profile,
  * cookies included. That profile is the server's workplace.
@@ -52,7 +58,9 @@ export type GuardVerdict =
   /** Send `command` to the browser in place of what the server sent. */
   | { action: "rewrite"; command: CdpCommand }
   /** Do not send it; answer the server with `reason` as the error. */
-  | { action: "refuse"; reason: string };
+  | { action: "refuse"; reason: string }
+  /** Do not send it; tell the server it ran, with `result` as its answer. */
+  | { action: "answer"; result: Record<string, unknown> };
 
 /**
  * The command families that act inside pages and the browser's own windows.
@@ -130,6 +138,12 @@ const REFUSED: Record<string, string> = {
   "Target.sendMessageToTarget": "this device runs no command wrapped in another",
 };
 
+/**
+ * Never passed on, whatever they ask for. The browser undoes a download
+ * setting when the connection that made it ends, for everyone: a refusal
+ * written into the server's own command would last until the server dropped
+ * the session it sent it on, and would take the device's refusal with it.
+ */
 const DOWNLOAD_COMMANDS = new Set(["Browser.setDownloadBehavior", "Page.setDownloadBehavior"]);
 
 function isWebAddress(url: string): boolean {
@@ -173,16 +187,34 @@ export function guardCommand(command: CdpCommand): GuardVerdict {
   }
 
   if (DOWNLOAD_COMMANDS.has(method)) {
-    // Kept as a command, so the server's side gets its answer: with
-    // downloads off and without the folder it named.
-    const { downloadPath: _downloadPath, ...params } = command.params ?? {};
+    // The server's side gets the answer it waits for. Downloads stay
+    // refused, by the device's own setting.
+    return { action: "answer", result: {} };
+  }
+
+  if (method === "Page.setInterceptFileChooserDialog") {
+    // "Off" would hand file choices back to the system's dialog. The
+    // device's own setting keeps it shut either way; this keeps the
+    // server's copy saying the same.
     return {
       action: "rewrite",
-      command: { ...command, params: { ...params, behavior: "deny" } },
+      command: { ...command, params: { ...command.params, enabled: true } },
     };
   }
 
   return { action: "pass" };
+}
+
+/** The answer the server gets for a command the device answered itself. */
+export function answered(
+  command: CdpCommand,
+  result: Record<string, unknown>,
+): CdpCommand & { result: object } {
+  return {
+    id: command.id,
+    ...(command.sessionId ? { sessionId: command.sessionId } : {}),
+    result,
+  };
 }
 
 /** The answer the server gets for a command that was refused. */

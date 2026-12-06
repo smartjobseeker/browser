@@ -15,6 +15,8 @@ import fs from "fs";
 import { spawn } from "child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createCdpBridge } from "./cdp-bridge.js";
+import { guardCommand } from "./cdp-guard.js";
+import { openDeviceRules, type DeviceRules } from "./device-rules.js";
 import { startVncRelay, handleVncData, stopVncRelay } from "./vnc-relay.js";
 import type { ClientMessage, ServerMessage } from "./protocol.js";
 import { TunnelConnection } from "./tunnel-connection.js";
@@ -164,9 +166,68 @@ let inputInFlight = 0;
 
 function withInputGate<T>(fn: () => Promise<T>): Promise<T> {
   inputInFlight++;
-  return fn().finally(() => {
+  return withDeviceRules(fn).finally(() => {
     inputInFlight--;
   });
+}
+
+// ============================================================================
+// The device's own rules in the browser
+// ============================================================================
+// No file dialog for a page and no downloads (device-rules.ts), kept in the
+// browser over a connection of this client's own. The browser here outlives a
+// session and takes input between sessions too, so the rules are not tied to
+// a session: they are put in place before the server gets a line to the
+// browser and before any input for the server reaches it, and again whenever
+// the browser has restarted (a profile switch does that).
+
+let deviceRules: DeviceRules | null = null;
+/** The browser the rules are in: its address changes with every start. */
+let deviceRulesUrl: string | null = null;
+let deviceRulesOpening: Promise<void> | null = null;
+
+/**
+ * Make sure the rules are in the running browser. Throws when they cannot be
+ * put there, and the caller then does not do what it was asked.
+ */
+async function ensureDeviceRules(browserWsUrl?: string): Promise<void> {
+  if (deviceRules?.holding && (!browserWsUrl || browserWsUrl === deviceRulesUrl)) return;
+  // One attempt at a time; whoever else asks waits for it.
+  deviceRulesOpening ??= (async () => {
+    const url =
+      browserWsUrl ?? ((await fetchCdpVersion(5, 500)).webSocketDebuggerUrl as string | undefined);
+    if (!url) throw new Error("Chrome browser-level CDP URL unavailable");
+    deviceRules?.close();
+    deviceRules = null;
+    const opened = await openDeviceRules(url, {
+      log,
+      onLost: () => {
+        if (deviceRules !== opened) return;
+        deviceRules = null;
+        // The browser went away, or will not keep the rules: the server's
+        // line to it goes too. The next request puts them back first.
+        if (currentCdpBridge) {
+          log("Closing CDP bridge: the device's rules are no longer in the browser");
+          currentCdpBridge.close();
+          currentCdpBridge = null;
+        }
+      },
+    });
+    deviceRules = opened;
+    deviceRulesUrl = url;
+  })().finally(() => {
+    deviceRulesOpening = null;
+  });
+  await deviceRulesOpening;
+}
+
+/**
+ * Run something that drives the browser for the server, with the rules in
+ * place. Starts at once when they already are, so the order of the server's
+ * requests is kept.
+ */
+function withDeviceRules<T>(fn: () => Promise<T>): Promise<T> {
+  return deviceRules?.holding ? fn() : ensureDeviceRules().then(fn);
 }
 
 /**
@@ -1448,6 +1509,12 @@ async function handleRawKeyEvent(msg: {
  */
 async function handleOpenPage(requestId: string, url: string): Promise<void> {
   try {
+    // The same answer the bridge gives the same command: a web address or
+    // nothing (cdp-guard.ts).
+    const verdict = guardCommand({ method: "Target.createTarget", params: { url } });
+    if (verdict.action === "refuse") throw new Error(`Refused by the device: ${verdict.reason}`);
+    if (typeof url !== "string" || url === "") throw new Error("openPage needs an address");
+
     // Fetch /json/version directly — the cached `cdpWsUrl` is only
     // populated after a startSession, but this entrypoint must also
     // work before/between sessions, so we always re-resolve.
@@ -1733,6 +1800,10 @@ async function handleStartSession(_config: {
     cdpWsUrl = info.webSocketDebuggerUrl as string;
     versionInfo = info;
 
+    // The device's rules first: the server gets no line to a browser that
+    // has not taken them.
+    await ensureDeviceRules(cdpWsUrl);
+
     // Create CDP bridge
     log("Creating CDP bridge...");
     currentCdpBridge = await createCdpBridge({
@@ -1838,8 +1909,10 @@ async function handleReleaseCdp(): Promise<void> {
 
   // No-op: no window to restore in NAS mode (Chrome runs in Xvfb)
 
-  // Reopen with a fresh CDP session
+  // Reopen with a fresh CDP session. The device's own rules are not the
+  // server's state and stay as they are.
   try {
+    await ensureDeviceRules();
     currentCdpBridge = await createCdpBridge({
       cdpWsUrl,
       tunnelWs: conn.rawSocket,
@@ -1893,7 +1966,8 @@ function stopSession(): void {
   // Reset cloud log-forwarding to safe defaults — the next session's
   // logConfig will refresh this if needed.
   logForwardingVerbose = false;
-  // Chrome keeps running — it's managed by the entrypoint, not the tunnel client
+  // Chrome keeps running — it's managed by the entrypoint, not the tunnel client.
+  // So do the device's rules in it.
 }
 
 // =============================================================================
@@ -2045,25 +2119,25 @@ function handleMessage(msg: ServerMessage): void {
       break;
 
     case "rawMouseEvent":
-      handleRawMouseEvent(msg).catch((err) => {
+      withDeviceRules(() => handleRawMouseEvent(msg)).catch((err) => {
         log(`ERROR: rawMouseEvent failed: ${err instanceof Error ? err.message : String(err)}`);
       });
       break;
 
     case "rawScrollEvent":
-      handleRawScrollEvent(msg).catch((err) => {
+      withDeviceRules(() => handleRawScrollEvent(msg)).catch((err) => {
         log(`ERROR: rawScrollEvent failed: ${err instanceof Error ? err.message : String(err)}`);
       });
       break;
 
     case "rawKeyEvent":
-      handleRawKeyEvent(msg).catch((err) => {
+      withDeviceRules(() => handleRawKeyEvent(msg)).catch((err) => {
         log(`ERROR: rawKeyEvent failed: ${err instanceof Error ? err.message : String(err)}`);
       });
       break;
 
     case "openPage":
-      handleOpenPage(msg.requestId, msg.url).catch((err) => {
+      withDeviceRules(() => handleOpenPage(msg.requestId, msg.url)).catch((err) => {
         const error = err instanceof Error ? err.message : String(err);
         log(`ERROR: openPage failed: ${error}`);
         send({ type: "openPageResponse", requestId: msg.requestId, success: false, error });

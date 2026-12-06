@@ -10,7 +10,7 @@
 
 import WebSocket from "ws";
 import type { ClientMessage } from "./protocol.js";
-import { guardCommand, refusal, type CdpCommand } from "./cdp-guard.js";
+import { answered, guardCommand, refusal, type CdpCommand } from "./cdp-guard.js";
 
 interface CdpBridgeOptions {
   /** Chrome's CDP WebSocket URL */
@@ -78,18 +78,21 @@ export function createCdpBridge(options: CdpBridgeOptions): Promise<CdpBridge> {
       const selfIssuedIds = new Set<number>();
 
       // What this device refuses to do for the server (cdp-guard.ts).
-      // Returns the command to send on, or null when it was refused and the
-      // server has its answer.
+      // Returns the command to send on, or null when the browser does not
+      // get it and the server has its answer from here.
       const guarded = (cdp: CdpCommand): CdpCommand | null => {
         const verdict = guardCommand(cdp);
         if (verdict.action === "pass") return cdp;
         if (verdict.action === "rewrite") return verdict.command;
-        console.log(`[CDP Bridge] Refused ${cdp.method}: ${verdict.reason}`);
+        const answer =
+          verdict.action === "answer"
+            ? answered(cdp, verdict.result)
+            : refusal(cdp, verdict.reason);
+        if (verdict.action === "refuse") {
+          console.log(`[CDP Bridge] Refused ${cdp.method}: ${verdict.reason}`);
+        }
         if (typeof cdp.id === "number" && tunnelWs.readyState === WebSocket.OPEN) {
-          const reply: ClientMessage = {
-            type: "cdp",
-            data: JSON.stringify(refusal(cdp, verdict.reason)),
-          };
+          const reply: ClientMessage = { type: "cdp", data: JSON.stringify(answer) };
           tunnelWs.send(JSON.stringify(reply));
         }
         return null;

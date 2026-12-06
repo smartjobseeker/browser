@@ -258,18 +258,36 @@ describe("what the device refuses", () => {
     );
   });
 
-  it("switches downloads off whatever the server asked", async () => {
+  it("answers a download setting itself and keeps it from the browser", async () => {
     fromServer({
       id: 24,
       method: "Browser.setDownloadBehavior",
       params: { behavior: "allowAndName", downloadPath: "/tmp/anywhere", eventsEnabled: true },
     });
+    fromServer({ id: 26, method: "Page.enable" });
+    await until(() => chrome.received.length === 1, "the command after it");
+    await until(() => relayedToServer().length === 1, "the answer");
+
+    assert.deepEqual(chrome.received, [{ id: 26, method: "Page.enable" }]);
+    // No error: the automation library sends this while it connects and
+    // gives the connection up when it fails.
+    assert.deepEqual(relayedToServer(), [{ id: 24, result: {} }]);
+  });
+
+  it("keeps the system's file dialog off when the server asks for it back", async () => {
+    fromServer({
+      id: 27,
+      method: "Page.setInterceptFileChooserDialog",
+      sessionId: "session-abcdef123456",
+      params: { enabled: false },
+    });
     await until(() => chrome.received.length === 1, "the command");
 
     assert.deepEqual(chrome.received[0], {
-      id: 24,
-      method: "Browser.setDownloadBehavior",
-      params: { behavior: "deny", eventsEnabled: true },
+      id: 27,
+      method: "Page.setInterceptFileChooserDialog",
+      sessionId: "session-abcdef123456",
+      params: { enabled: true },
     });
   });
 

@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { guardCommand, refusal } from "../src/cdp-guard.js";
+import { answered, guardCommand, refusal } from "../src/cdp-guard.js";
 
 const navigate = (url: string) => guardCommand({ id: 1, method: "Page.navigate", params: { url } });
 
@@ -125,32 +125,54 @@ describe("this machine's files and permissions", () => {
     }
   });
 
-  it("switches downloads off and drops the folder the server named", () => {
+  it("never passes a download setting on, whatever it asks for", () => {
+    // Not even one that refuses: the browser undoes it when the server drops
+    // the session it was sent on, and the device's own refusal with it.
+    for (const behavior of ["allowAndName", "allow", "default", "deny"]) {
+      assert.deepEqual(
+        guardCommand({
+          id: 9,
+          method: "Browser.setDownloadBehavior",
+          sessionId: "a-browser-session-of-the-servers",
+          params: {
+            behavior,
+            browserContextId: "ctx",
+            downloadPath: "/home/alex/.config/autostart",
+            eventsEnabled: true,
+          },
+        }),
+        { action: "answer", result: {} },
+        behavior,
+      );
+    }
+    assert.deepEqual(
+      guardCommand({ id: 10, method: "Page.setDownloadBehavior", params: { behavior: "allow" } }),
+      { action: "answer", result: {} },
+    );
+  });
+
+  it("does not let the server switch the system's file dialog back on", () => {
     assert.deepEqual(
       guardCommand({
-        id: 9,
-        method: "Browser.setDownloadBehavior",
-        params: {
-          behavior: "allowAndName",
-          browserContextId: "ctx",
-          downloadPath: "/home/alex/.config/autostart",
-          eventsEnabled: true,
-        },
+        id: 11,
+        method: "Page.setInterceptFileChooserDialog",
+        sessionId: "s1",
+        params: { enabled: false },
       }),
       {
         action: "rewrite",
         command: {
-          id: 9,
-          method: "Browser.setDownloadBehavior",
-          params: { behavior: "deny", browserContextId: "ctx", eventsEnabled: true },
+          id: 11,
+          method: "Page.setInterceptFileChooserDialog",
+          sessionId: "s1",
+          params: { enabled: true },
         },
       },
     );
-    assert.equal(
-      guardCommand({ id: 10, method: "Page.setDownloadBehavior", params: { behavior: "allow" } })
-        .action,
-      "rewrite",
-    );
+    // Without the field the browser reads "off" as well.
+    const bare = guardCommand({ id: 12, method: "Page.setInterceptFileChooserDialog" });
+    assert.equal(bare.action, "rewrite");
+    assert.deepEqual(bare.action === "rewrite" && bare.command.params, { enabled: true });
   });
 });
 
@@ -236,6 +258,19 @@ describe("everything else", () => {
 
   it("passes what is not a command", () => {
     assert.deepEqual(guardCommand({ id: 12 }), { action: "pass" });
+  });
+});
+
+describe("the answer to a command the device answered itself", () => {
+  it("carries the command's id and session, and no error", () => {
+    assert.deepEqual(answered({ id: 15, method: "Browser.setDownloadBehavior" }, {}), {
+      id: 15,
+      result: {},
+    });
+    assert.deepEqual(
+      answered({ id: 16, method: "Page.setDownloadBehavior", sessionId: "s1" }, {}),
+      { id: 16, sessionId: "s1", result: {} },
+    );
   });
 });
 
