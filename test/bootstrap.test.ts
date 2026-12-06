@@ -1,0 +1,251 @@
+/**
+ * bootstrap.sh, run for real in a scratch directory.
+ *
+ * The script is the update path of every running image, so a mistake in it
+ * strands those images until someone pulls a new one by hand. Here it runs
+ * with its three fixed paths pointed at a scratch directory and with stand-ins
+ * on PATH for the two commands that reach outside: `curl` serves a release
+ * manifest and a tarball from files, and `minisign` accepts or refuses on a
+ * flag. `tar`, `jq` and the script's own logic are the real ones. The runtime
+ * each tarball carries is a one-line script that prints its version, which is
+ * how a test reads what the image would have started.
+ */
+
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, it } from "node:test";
+
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+let root: string;
+let apps: string;
+let served: string;
+let script: string;
+
+function executable(path: string, body: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `#!/bin/bash\n${body}\n`);
+  chmodSync(path, 0o755);
+}
+
+/** A runtime directory the way a release lays it out, whose start-up prints `RAN <label>`. */
+function runtime(dir: string, label: string, buildInfo?: Record<string, string>): void {
+  mkdirSync(join(dir, "src"), { recursive: true });
+  executable(join(dir, "node_modules/.bin/tsx"), `echo "RAN ${label}"`);
+  if (buildInfo) writeFileSync(join(dir, ".build-info.json"), JSON.stringify(buildInfo));
+}
+
+/** Publish a release: the manifest the channel returns, and the tarball behind it. */
+function publish(tag: string, options: { saysItIs?: string; signed?: boolean } = {}): void {
+  const version = options.saysItIs ?? tag.replace(/^v/, "");
+  const staging = join(root, "staging");
+  rmSync(staging, { recursive: true, force: true });
+  runtime(staging, version, { version, tag: `v${version}` });
+  execFileSync("tar", ["czf", join(served, "app.tar.gz"), "-C", staging, "."]);
+  writeFileSync(
+    join(served, "release.json"),
+    JSON.stringify({
+      tag_name: tag,
+      assets: [
+        { name: `sjs-browser-${tag}.tar.gz`, browser_download_url: "https://dl.test/app.tar.gz" },
+        {
+          name: `sjs-browser-${tag}.tar.gz.minisig`,
+          browser_download_url: "https://dl.test/app.tar.gz.minisig",
+        },
+      ],
+    }),
+  );
+  if (options.signed === false) rmSync(join(served, "signature-ok"), { force: true });
+  else writeFileSync(join(served, "signature-ok"), "");
+}
+
+/** Put a version on disk as an earlier run would have left it, optionally as the running one. */
+function installed(version: string, options: { current?: boolean } = {}): void {
+  runtime(join(apps, version), version, { version, tag: `v${version}` });
+  if (options.current) {
+    execFileSync("ln", ["-sfn", join(apps, version), join(apps, "current")]);
+  }
+}
+
+function boot(channel?: string): { started: string; log: string } {
+  const result = spawnSync("bash", [script], {
+    encoding: "utf8",
+    env: {
+      PATH: `${join(root, "bin")}:${process.env.PATH}`,
+      SERVED: served,
+      ...(channel ? { SJS_BROWSER_CHANNEL: channel } : {}),
+    },
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const started = /^RAN (.+)$/m.exec(result.stdout)?.[1] ?? "";
+  return { started, log: result.stdout };
+}
+
+function current(): string | null {
+  const link = join(apps, "current");
+  return existsSync(link) ? basename(readlinkSync(link)) : null;
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "bootstrap-test-"));
+  apps = join(root, "data/app");
+  served = join(root, "served");
+  mkdirSync(served, { recursive: true });
+
+  const baked = join(root, "baked");
+  runtime(baked, "baked");
+  script = join(root, "bootstrap.sh");
+  const patched = readFileSync(join(REPO_ROOT, "bootstrap.sh"), "utf8")
+    .replace('APPS_DIR="/data/app"', `APPS_DIR="${apps}"`)
+    .replace('PUBKEY="/sjs-browser/release.pub"', `PUBKEY="${join(root, "release.pub")}"`)
+    .replace('BAKED_DIR="/sjs-browser"', `BAKED_DIR="${baked}"`);
+  assert.equal(patched.includes(apps) && patched.includes(baked), true, "paths not patched");
+  writeFileSync(script, patched);
+
+  // curl: the manifest for the API, the files for the downloads, and a
+  // failure for the manifest when nothing is published (offline).
+  executable(
+    join(root, "bin/curl"),
+    [
+      'out=""; url=""',
+      "while [ $# -gt 0 ]; do",
+      '  case "$1" in',
+      '    -o) out="$2"; shift ;;',
+      '    http*) url="$1" ;;',
+      "  esac",
+      "  shift",
+      "done",
+      'case "$url" in',
+      '  *api.github.com*) [ -f "$SERVED/release.json" ] || exit 22; cat "$SERVED/release.json" ;;',
+      '  *.tar.gz) cp "$SERVED/app.tar.gz" "$out" ;;',
+      '  *.minisig) echo signature > "$out" ;;',
+      "  *) exit 22 ;;",
+      "esac",
+    ].join("\n"),
+  );
+  executable(join(root, "bin/minisign"), '[ -f "$SERVED/signature-ok" ]');
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("a first boot", () => {
+  it("installs the published release and starts it", () => {
+    publish("v1.0.6");
+
+    assert.equal(boot().started, "1.0.6");
+    assert.equal(current(), "1.0.6");
+  });
+
+  it("starts the build in the image when nothing can be fetched", () => {
+    assert.equal(boot().started, "baked");
+    assert.equal(current(), null);
+  });
+
+  it("starts the build in the image when the signature does not verify", () => {
+    publish("v1.0.6", { signed: false });
+
+    const { started, log } = boot();
+
+    assert.equal(started, "baked");
+    assert.match(log, /signature verification FAILED/);
+    assert.equal(existsSync(join(apps, "1.0.6")), false);
+  });
+});
+
+describe("a later boot", () => {
+  it("moves to a newer release, by number and not by spelling", () => {
+    installed("1.0.9", { current: true });
+    publish("v1.0.10");
+
+    assert.equal(boot().started, "1.0.10");
+    assert.equal(basename(readlinkSync(join(apps, "previous"))), "1.0.9");
+  });
+
+  it("keeps running what it has while offline", () => {
+    installed("1.0.6", { current: true });
+
+    assert.equal(boot().started, "1.0.6");
+  });
+
+  it("does not download a release it already has", () => {
+    installed("1.0.6", { current: true });
+    publish("v1.0.6", { signed: false });
+
+    const { started, log } = boot();
+
+    assert.equal(started, "1.0.6");
+    assert.match(log, /already on disk/);
+  });
+});
+
+describe("a release that is not what it says", () => {
+  it("refuses an older signed build offered under a newer tag", () => {
+    installed("1.0.6", { current: true });
+    publish("v1.0.9", { saysItIs: "1.0.3" });
+
+    const { started, log } = boot();
+
+    assert.equal(started, "1.0.6");
+    assert.match(log, /says it is '1\.0\.3', refusing to install/);
+    assert.equal(existsSync(join(apps, "1.0.9")), false);
+    assert.equal(current(), "1.0.6");
+  });
+
+  it("does not step back to an older release on the stable channel", () => {
+    installed("1.0.6", { current: true });
+    publish("v1.0.5");
+
+    const { started, log } = boot();
+
+    assert.equal(started, "1.0.6");
+    assert.match(log, /older than the running 1\.0\.6/);
+    assert.equal(current(), "1.0.6");
+  });
+
+  it("does not step back to an older release that is already on disk", () => {
+    installed("1.0.5");
+    installed("1.0.6", { current: true });
+    publish("v1.0.5");
+
+    assert.equal(boot().started, "1.0.6");
+    assert.equal(current(), "1.0.6");
+  });
+
+  it("follows a pinned tag to an older release, because that was asked for", () => {
+    installed("1.0.6", { current: true });
+    publish("v1.0.5");
+
+    assert.equal(boot("v1.0.5").started, "1.0.5");
+    assert.equal(current(), "1.0.5");
+  });
+});
+
+describe("pre-releases on the beta channel", () => {
+  it("moves from a pre-release to its release", () => {
+    installed("1.0.7-beta.1", { current: true });
+    publish("v1.0.7");
+
+    assert.equal(boot("beta").started, "1.0.7");
+  });
+
+  it("moves from one pre-release to the next", () => {
+    installed("1.0.7-beta.2", { current: true });
+    publish("v1.0.7-beta.10");
+
+    assert.equal(boot("beta").started, "1.0.7-beta.10");
+  });
+
+  it("does not step back from a release to its pre-release", () => {
+    installed("1.0.7", { current: true });
+    publish("v1.0.7-beta.2");
+
+    assert.equal(boot("beta").started, "1.0.7");
+  });
+});

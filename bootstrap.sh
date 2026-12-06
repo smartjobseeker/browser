@@ -26,6 +26,35 @@ LOG_PREFIX="[bootstrap]"
 
 log() { echo "$LOG_PREFIX $*"; }
 
+# True when version $1 is older than version $2. Compares the x.y.z part by
+# number, and takes a pre-release (1.2.3-beta.1) as older than its release
+# (1.2.3). `sed -n 1p` and not `head -1`: head leaves early, and under
+# pipefail that can fail the pipe.
+version_lt() {
+  [ "$1" = "$2" ] && return 1
+  local a_core="${1%%-*}" b_core="${2%%-*}"
+  if [ "$a_core" != "$b_core" ]; then
+    [ "$(printf '%s\n%s\n' "$a_core" "$b_core" | sort -V | sed -n 1p)" = "$a_core" ]
+    return
+  fi
+  local a_pre="" b_pre=""
+  if [ "$1" != "$a_core" ]; then a_pre="${1#*-}"; fi
+  if [ "$2" != "$b_core" ]; then b_pre="${2#*-}"; fi
+  if [ -z "$a_pre" ]; then return 1; fi
+  if [ -z "$b_pre" ]; then return 0; fi
+  [ "$(printf '%s\n%s\n' "$a_pre" "$b_pre" | sort -V | sed -n 1p)" = "$a_pre" ]
+}
+
+# The version a runtime directory says it is, from the file the release build
+# writes into the signed tarball. Empty when there is none.
+installed_version() {
+  jq -r '.version // empty' "$1/.build-info.json" 2>/dev/null || true
+}
+
+is_plain_version() {
+  [[ "$1" =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.]+)?$ ]]
+}
+
 # Resolve the release manifest for the configured channel.
 #
 # stable — GitHub's /releases/latest endpoint (excludes pre-releases).
@@ -89,9 +118,20 @@ elif RELEASE_JSON=$(fetch_release_json 2>/dev/null); then
           rm -rf "$TARGET_DIR.tmp"
           mkdir -p "$TARGET_DIR.tmp"
           if tar xzf "$TMP_DIR/app.tar.gz" -C "$TARGET_DIR.tmp"; then
-            mv -Tf "$TARGET_DIR.tmp" "$TARGET_DIR"
-            log "extracted $TAG to $TARGET_DIR"
-            UPDATED=true
+            # The signature covers the tarball, not the tag the manifest
+            # gives it. So an older signed build could be offered under a
+            # newer tag and would install as current. The tarball carries its
+            # own version inside the signed bytes: it has to be the one asked
+            # for.
+            SIGNED_VERSION=$(installed_version "$TARGET_DIR.tmp")
+            if [ "$SIGNED_VERSION" != "$VERSION" ]; then
+              log "WARN: $TAG holds a build that says it is '${SIGNED_VERSION:-unknown}', refusing to install"
+              rm -rf "$TARGET_DIR.tmp"
+            else
+              mv -Tf "$TARGET_DIR.tmp" "$TARGET_DIR"
+              log "extracted $TAG to $TARGET_DIR"
+              UPDATED=true
+            fi
           else
             log "WARN: tar extract failed for $TAG"
             rm -rf "$TARGET_DIR.tmp"
@@ -105,6 +145,25 @@ elif RELEASE_JSON=$(fetch_release_json 2>/dev/null); then
 
       rm -rf "$TMP_DIR"
       trap - EXIT
+    fi
+
+    # The stable and beta channels only move forward. A manifest that names an
+    # older release than the one running, signed as it is, is a step back
+    # nobody asked for: releases are never withdrawn, they are followed by a
+    # newer one. A pinned tag (SJS_BROWSER_CHANNEL=v1.0.5) is asked for, so it
+    # is followed in either direction.
+    if [ "$UPDATED" = true ] && [ -L "$APPS_DIR/current" ]; then
+      case "$CHANNEL" in
+        v*.*.*) ;;
+        *)
+          RUNNING_VERSION=$(installed_version "$APPS_DIR/current")
+          if [ -n "$RUNNING_VERSION" ] && is_plain_version "$RUNNING_VERSION" \
+             && is_plain_version "$VERSION" && version_lt "$VERSION" "$RUNNING_VERSION"; then
+            log "WARN: $CHANNEL offers $TAG, older than the running $RUNNING_VERSION: keeping $RUNNING_VERSION"
+            UPDATED=false
+          fi
+          ;;
+      esac
     fi
 
     if [ "$UPDATED" = true ] && [ -d "$TARGET_DIR" ]; then
