@@ -93,10 +93,13 @@ resolve_desired_profile_dir() {
   if [ -f "$DESIRED_PROFILE_FILE" ]; then
     dir=$(head -c 256 "$DESIRED_PROFILE_FILE" 2>/dev/null | tr -d '\r\n')
   fi
-  case "$dir" in
-    /data/sessions/chrome-profiles/profile-*|"$SESSION_DIR") echo "$dir" ;;
-    *) echo "$SESSION_DIR" ;;
-  esac
+  # One name under chrome-profiles and nothing after it: root makes this
+  # directory, so the value may not climb out with a "..".
+  if [[ $dir =~ ^/data/sessions/chrome-profiles/profile-[A-Za-z0-9_-]+$ ]]; then
+    echo "$dir"
+  else
+    echo "$SESSION_DIR"
+  fi
 }
 
 # --- Who runs Chrome ---
@@ -106,10 +109,16 @@ resolve_desired_profile_dir() {
 # else here (Xvfb, VNC, socat, the tunnel runtime) stays as it was.
 #
 # It falls back to root, and says so, wherever that cannot work: the user is
-# missing from the image, the container may not switch user, or a profile
-# directory cannot be handed over (a read-only or network volume, or no CHOWN
+# missing from the image, the container may not switch user, or a profile's
+# owner cannot be changed at all (a read-only or network volume, or no CHOWN
 # capability). A container that is itself not root runs Chrome as whoever it
 # is.
+#
+# One rule keeps the drop from being undone: once a profile is the user's,
+# root never writes into it and Chrome never runs as root on it again. A
+# browser that was taken over could otherwise leave a link in its profile for
+# root to follow at the next launch, or make the profile unwritable to be
+# started as root.
 CHROME_AS=()
 CHROME_IS_ROOT=1
 if [ "$(id -u)" != "0" ]; then
@@ -135,15 +144,64 @@ elif [ -n "${CHROME_RUN_AS:-}" ]; then
   fi
 fi
 
-# Hand a profile directory to the user Chrome runs as. The preparation above
-# it runs as root, and a profile made by an earlier image is root's. Only what
-# is not the user's yet is touched, so a large profile costs one walk. Fails
-# when the user still cannot write there afterwards.
-own_profile() {
+# What a profile directory is to the user Chrome runs as. Prints one of:
+#   user    it is the user's (already, or handed over just now)
+#   root    it is root's and its owner cannot be changed: nothing in it is
+#           the user's, so Chrome may run on it as root, as older images did
+#   mixed   part of it is the user's and the rest could not be handed over:
+#           neither is safe, Chrome is not started on it
+#
+# A profile made by an older image is root's. It is handed over once: its
+# contents first and the directory itself last, so a directory that is the
+# user's is one whose handover finished. Links are never followed, and a
+# file with a second hard link is not touched (a link into the profile from
+# elsewhere must not hand that other file over too).
+profile_state() {
+  local dir="$1" parent
+  parent=$(dirname "$dir")
+  # A parent the user can write is the user's ground: root makes and hands
+  # over nothing there.
+  if "${CHROME_AS[@]}" test -w "$parent" 2> /dev/null; then
+    "${CHROME_AS[@]}" mkdir -p "$dir" 2> /dev/null
+    echo user
+    return
+  fi
+  if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then mkdir -p "$dir"; fi
+  if [ -L "$dir" ] || [ ! -d "$dir" ]; then
+    echo mixed
+    return
+  fi
+  if [ "$(stat -c %U "$dir")" = "$CHROME_RUN_AS" ]; then
+    echo user
+    return
+  fi
+  find "$dir" -mindepth 1 -depth \( -type d -o -type l -o -links 1 \) \! -user "$CHROME_RUN_AS" \
+    -exec chown -h "$CHROME_RUN_AS:$CHROME_GROUP" {} + 2> /dev/null
+  if [ -z "$(find "$dir" -mindepth 1 \! -user "$CHROME_RUN_AS" -print -quit 2> /dev/null)" ] \
+    && chown -h "$CHROME_RUN_AS:$CHROME_GROUP" "$dir" 2> /dev/null; then
+    echo user
+  elif [ -z "$(find "$dir" -user "$CHROME_RUN_AS" -print -quit 2> /dev/null)" ]; then
+    echo root
+  else
+    echo mixed
+  fi
+}
+
+# The per-launch preparation, run as whoever runs this launch. As the user it
+# goes through a shell of the user's own: root does not open a file in a
+# directory the user controls.
+prepare_profile() {
   local dir="$1"
-  [ ${#CHROME_AS[@]} -gt 0 ] || return 0
-  find "$dir" \! -user "$CHROME_RUN_AS" -exec chown -h "$CHROME_RUN_AS:$CHROME_GROUP" {} + 2> /dev/null
-  "${CHROME_AS[@]}" test -w "$dir" && "${CHROME_AS[@]}" test -w "$dir/Default/Preferences"
+  shift
+  if [ $# -eq 0 ]; then
+    setup_preferences "$dir"
+    cleanup_session_data "$dir"
+    cleanup_locks "$dir"
+  else
+    # shellcheck disable=SC2016 # the inner shell expands these, not this one
+    "$@" bash -c "$(declare -f setup_preferences cleanup_session_data cleanup_locks)"'
+      setup_preferences "$1"; cleanup_session_data "$1"; cleanup_locks "$1"' prepare "$dir"
+  fi
 }
 
 # --- The sandbox ---
@@ -166,7 +224,7 @@ if [ "$CHROME_IS_ROOT" = "0" ] && [ "${CHROME_SANDBOX:-auto}" != "off" ]; then
   else
     echo "[Chrome] Sandbox: off (this container may not create the namespaces it needs; see the README)"
   fi
-  if [ -n "$PROBE_DIR" ]; then rm -rf "$PROBE_DIR"; fi
+  if [ -n "$PROBE_DIR" ]; then "${CHROME_AS[@]}" rm -rf "$PROBE_DIR"; fi
 elif [ "$CHROME_IS_ROOT" = "0" ]; then
   echo "[Chrome] Sandbox: off (CHROME_SANDBOX=off)"
 fi
@@ -286,18 +344,30 @@ fi
 (
   while true; do
     UDD=$(resolve_desired_profile_dir)
-    setup_preferences "$UDD"
-    cleanup_session_data "$UDD"
-    cleanup_locks "$UDD"
-    # Who runs this launch: the user, once the profile is theirs. Root, with
-    # the sandbox off as root needs it, when it cannot be handed over.
+    # Who runs this launch: the user, on a profile that is theirs. Root, with
+    # the sandbox off as root needs it, only where there is no user or the
+    # profile is wholly root's and cannot be handed over.
     RUN_AS=("${CHROME_AS[@]}")
     RUN_SANDBOX=("${CHROME_SANDBOX_ARGS[@]}")
-    if ! own_profile "$UDD"; then
-      echo "[Chrome] WARNING: $UDD cannot be handed to $CHROME_RUN_AS (a read-only or network volume, or no CHOWN capability?); this launch runs as root"
-      RUN_AS=()
-      RUN_SANDBOX=(--no-sandbox)
+    if [ ${#CHROME_AS[@]} -gt 0 ]; then
+      # Nothing of the user's outlives a launch: a process left behind by the
+      # last browser must not be at work in a profile while it is prepared.
+      pkill -KILL -u "$CHROME_RUN_AS" 2> /dev/null || true
+      case "$(profile_state "$UDD")" in
+        user) ;;
+        root)
+          echo "[Chrome] WARNING: the owner of $UDD cannot be changed (a read-only or network volume, or no CHOWN capability?); this launch runs as root"
+          RUN_AS=()
+          RUN_SANDBOX=(--no-sandbox)
+          ;;
+        *)
+          echo "[Chrome] ERROR: $UDD is only partly $CHROME_RUN_AS's and the rest cannot be handed over. Chrome is not started on it. On the host: chown -R 10001:10001 that folder (or remove it; the account signs in again)."
+          sleep 10
+          continue
+          ;;
+      esac
     fi
+    prepare_profile "$UDD" "${RUN_AS[@]}"
     echo "$UDD" > "$CURRENT_PROFILE_FILE"
     echo "[Chrome] Launching on profile dir: $UDD"
     # Drop Chrome's container noise from stderr. In a container there is no

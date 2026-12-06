@@ -133,10 +133,12 @@ sudo k3s crictl images | grep sjs-browser   # list cached versions
 
 Chrome runs as an ordinary user of the image (`sjs`, id 10001), not as root.
 On the first start of this image the profiles under `/data/sessions` are
-handed to that user; your sign-ins stay. If a profile cannot be handed over (a
-read-only or network volume that refuses a change of owner), Chrome runs as
-root for that profile, as older images did, and the log says so.
-`SJS_CHROME_ROOT=1` runs it as root on purpose.
+handed to that user; your sign-ins stay. If a profile's owner cannot be
+changed at all (a read-only or network volume, a container without the CHOWN
+capability), Chrome runs as root for that profile, as older images did, and
+the log says so. Once a profile is the user's, root no longer writes into it
+and Chrome is never started as root on it again. `SJS_CHROME_ROOT=1` runs
+Chrome as root on purpose.
 
 Chrome's own sandbox, which keeps a page's process away from the rest of the
 browser, needs namespaces that a container may not create by default. At
