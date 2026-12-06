@@ -173,6 +173,85 @@ describe("relaying", () => {
   });
 });
 
+describe("what the device refuses", () => {
+  it("does not pass a local file address on, and answers the server in its place", async () => {
+    fromServer({
+      id: 20,
+      method: "Page.navigate",
+      sessionId: "session-abcdef123456",
+      params: { url: "file:///etc/passwd" },
+    });
+    fromServer({ id: 21, method: "Page.enable" });
+    await until(() => chrome.received.length === 1, "the command after it");
+    await until(() => relayedToServer().length === 1, "the answer");
+
+    assert.deepEqual(chrome.received, [{ id: 21, method: "Page.enable" }]);
+    assert.deepEqual(relayedToServer(), [
+      {
+        id: 20,
+        sessionId: "session-abcdef123456",
+        error: {
+          code: -32000,
+          message: "Refused by the device: this device opens web addresses only",
+        },
+      },
+    ]);
+  });
+
+  it("does not attach a file from this machine to a page", async () => {
+    fromServer({
+      id: 22,
+      method: "DOM.setFileInputFiles",
+      params: { files: ["/home/alex/notes.txt"] },
+    });
+    await until(() => relayedToServer().length === 1, "the answer");
+    await sleep(100);
+
+    assert.deepEqual(chrome.received, []);
+    assert.equal(relayedToServer()[0].id, 22);
+  });
+
+  it("refuses the same command sent as a binary frame", async () => {
+    const command = { id: 23, method: "Page.navigate", params: { url: "file:///etc/passwd" } };
+    tunnel.socket().send(
+      JSON.stringify({
+        type: "cdpBinary",
+        data: Buffer.from(JSON.stringify(command)).toString("base64"),
+      }),
+    );
+    await until(() => relayedToServer().length === 1, "the answer");
+    await sleep(100);
+
+    assert.deepEqual(chrome.received, []);
+  });
+
+  it("switches downloads off whatever the server asked", async () => {
+    fromServer({
+      id: 24,
+      method: "Browser.setDownloadBehavior",
+      params: { behavior: "allowAndName", downloadPath: "/tmp/anywhere", eventsEnabled: true },
+    });
+    await until(() => chrome.received.length === 1, "the command");
+
+    assert.deepEqual(chrome.received[0], {
+      id: 24,
+      method: "Browser.setDownloadBehavior",
+      params: { behavior: "deny", eventsEnabled: true },
+    });
+  });
+
+  it("still opens a web address in a new background tab", async () => {
+    fromServer({ id: 25, method: "Target.createTarget", params: { url: "https://example.com" } });
+    await until(() => chrome.received.length === 1, "the command");
+
+    assert.deepEqual(chrome.received[0], {
+      id: 25,
+      method: "Target.createTarget",
+      params: { url: "https://example.com", background: true, focus: false },
+    });
+  });
+});
+
 describe("a tab that waits for the debugger", () => {
   it("is resumed by the bridge when the server does not, and the reply stays here", async () => {
     chrome.socket().send(JSON.stringify(pausedTab));

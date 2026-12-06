@@ -10,6 +10,7 @@
 
 import WebSocket from "ws";
 import type { ClientMessage } from "./protocol.js";
+import { guardCommand, refusal, type CdpCommand } from "./cdp-guard.js";
 
 interface CdpBridgeOptions {
   /** Chrome's CDP WebSocket URL */
@@ -76,6 +77,24 @@ export function createCdpBridge(options: CdpBridgeOptions): Promise<CdpBridge> {
        */
       const selfIssuedIds = new Set<number>();
 
+      // What this device refuses to do for the server (cdp-guard.ts).
+      // Returns the command to send on, or null when it was refused and the
+      // server has its answer.
+      const guarded = (cdp: CdpCommand): CdpCommand | null => {
+        const verdict = guardCommand(cdp);
+        if (verdict.action === "pass") return cdp;
+        if (verdict.action === "rewrite") return verdict.command;
+        console.log(`[CDP Bridge] Refused ${cdp.method}: ${verdict.reason}`);
+        if (typeof cdp.id === "number" && tunnelWs.readyState === WebSocket.OPEN) {
+          const reply: ClientMessage = {
+            type: "cdp",
+            data: JSON.stringify(refusal(cdp, verdict.reason)),
+          };
+          tunnelWs.send(JSON.stringify(reply));
+        }
+        return null;
+      };
+
       // Server → Chrome
       const tunnelHandler = (rawData: WebSocket.RawData) => {
         try {
@@ -83,8 +102,19 @@ export function createCdpBridge(options: CdpBridgeOptions): Promise<CdpBridge> {
 
           if (msg.type === "cdp" && chromeWs.readyState === WebSocket.OPEN) {
             let cdpData = msg.data;
+            let parsed: CdpCommand | null = null;
             try {
-              const cdp = JSON.parse(msg.data);
+              parsed = JSON.parse(msg.data);
+            } catch {
+              /* not JSON: relayed as it came */
+            }
+            if (parsed && typeof parsed === "object") {
+              const allowed = guarded(parsed);
+              if (!allowed) return;
+              if (allowed !== parsed) cdpData = JSON.stringify(allowed);
+            }
+            try {
+              const cdp = JSON.parse(cdpData);
               if (cdp.method === "Runtime.runIfWaitingForDebugger" && cdp.sessionId) {
                 const timer = pendingTargets.get(cdp.sessionId);
                 if (timer) {
@@ -113,6 +143,13 @@ export function createCdpBridge(options: CdpBridgeOptions): Promise<CdpBridge> {
             serverToChromeBytes += msg.data.length;
           } else if (msg.type === "cdpBinary" && chromeWs.readyState === WebSocket.OPEN) {
             const buf = Buffer.from(msg.data, "base64");
+            // A command sent as a binary frame is a command all the same.
+            try {
+              const cdp = JSON.parse(buf.toString("utf-8")) as CdpCommand;
+              if (cdp && typeof cdp === "object" && cdp.method && guarded(cdp) !== cdp) return;
+            } catch {
+              /* not a command */
+            }
             chromeWs.send(buf);
             serverToChrome++;
             serverToChromeBytes += buf.length;
