@@ -22,7 +22,26 @@ fi
 
 CDP_PORT=9222
 VNC_PORT="${SJS_VNC_PORT:-5900}"
-VNC_PASSWORD="${SJS_VNC_PASSWORD:-secret}"
+# The live view in the dashboard comes through the tunnel, from inside this
+# container. So this VNC server listens inside the container only, and its
+# password is not a secret: nothing outside can reach it. It used to listen
+# on every address with the same constant, which every install shares and
+# the dashboard sends, so publishing the port gave the screen, and the
+# keyboard, to the whole network.
+# shellcheck disable=SC2034 # read by chrome-common.sh
+VNC_PASSWORD="secret"
+# shellcheck disable=SC2034 # read by chrome-common.sh
+VNC_BIND_ADDR="127.0.0.1"
+# A VNC client on your own network is a second server, on its own port and
+# with your own password. Without a password of your own there is none. VNC
+# reads the first 8 characters of a password only.
+VNC_LAN_PORT="${SJS_VNC_LAN_PORT:-5901}"
+VNC_LAN_PASSWORD=""
+if [ -n "${SJS_VNC_PASSWORD:-}" ] && [ "$SJS_VNC_PASSWORD" != "secret" ]; then
+  VNC_LAN_PASSWORD="$SJS_VNC_PASSWORD"
+elif [ -n "${SJS_VNC_PASSWORD:-}" ]; then
+  echo "[VNC] SJS_VNC_PASSWORD is the public default; the network view stays off. Set a password of your own to use a VNC client."
+fi
 SESSION_DIR="/data/sessions/chrome-user-data"
 SOCAT_BIND_ADDR="127.0.0.1"
 
@@ -32,7 +51,11 @@ source /chrome-common.sh
 
 echo "============================================"
 echo " Smart Job Seeker — sjs-browser"
-echo "   VNC:    port $VNC_PORT"
+if [ -n "$VNC_LAN_PASSWORD" ]; then
+  echo "   VNC:    port $VNC_LAN_PORT, with your password"
+else
+  echo "   VNC:    off (the dashboard's live view needs no port)"
+fi
 echo "   Server: $SJS_SERVER_URL"
 echo "============================================"
 

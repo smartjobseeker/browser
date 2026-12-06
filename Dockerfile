@@ -6,7 +6,8 @@
 #
 # Services:
 #   - Chrome with CDP (headful via Xvfb, visible via VNC)
-#   - VNC on port 5900 (for manual intervention via noVNC/VNC client)
+#   - VNC inside the container for the dashboard's live view; a second
+#     server on port 5901 for a VNC client, only with SJS_VNC_PASSWORD set
 #   - bootstrap.sh, which on startup fetches the latest signed release
 #     tarball from smartjobseeker/browser, verifies it, and runs it
 #
@@ -17,7 +18,8 @@
 # Optional env vars:
 #   SJS_VNC_PORT        — VNC port (default 5900)
 #   SJS_PROXY_URL       — Proxy URL for Chrome
-#   SJS_VNC_PASSWORD    — VNC password (default "secret")
+#   SJS_VNC_PASSWORD    — your own password; switches on VNC for a client on
+#                         your network, on SJS_VNC_LAN_PORT (default 5901)
 #   SJS_BROWSER_CHANNEL — "stable" (default), a pinned tag like "v0.5.27",
 #                         or "disabled" to skip the bootstrap auto-update
 #

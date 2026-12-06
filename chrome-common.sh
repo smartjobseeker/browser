@@ -9,6 +9,9 @@
 #   CDP_PORT           — External CDP port (e.g. 9222)
 #   VNC_PORT           — VNC port (e.g. 5900)
 #   VNC_PASSWORD       — VNC password (default: secret)
+#   VNC_BIND_ADDR      — address the VNC server listens on (default: 0.0.0.0)
+#   VNC_LAN_PASSWORD   — when set, a second VNC server for the network, with
+#                        this password, on VNC_LAN_PORT (default: 5901)
 #   SESSION_DIR        — Chrome user data directory
 #   SOCAT_BIND_ADDR    — socat bind address: "0.0.0.0" (chrome) or "127.0.0.1" (tunnel)
 #   EXTRA_CHROME_ARGS  — Array of extra Chrome flags (optional)
@@ -112,7 +115,7 @@ echo "[Xvfb] Started on display :99"
 # 2. VNC server
 x11vnc -display :99 \
   -rfbport "$VNC_PORT" \
-  -listen 0.0.0.0 \
+  -listen "${VNC_BIND_ADDR:-0.0.0.0}" \
   -N -forever \
   -passwd "${VNC_PASSWORD:-secret}" \
   -shared \
@@ -121,7 +124,23 @@ x11vnc -display :99 \
 # shellcheck disable=SC2034 # exported to the sourcing entrypoint (see the header)
 VNC_PID=$!
 sleep 1
-echo "[VNC] Started on port $VNC_PORT"
+echo "[VNC] Started on port $VNC_PORT (${VNC_BIND_ADDR:-0.0.0.0})"
+
+# 2b. A second VNC server for a client on the network, when the entrypoint
+# asks for one. It has a port and a password of its own, so the first can
+# stay where only this container reaches it.
+if [ -n "${VNC_LAN_PASSWORD:-}" ]; then
+  x11vnc -display :99 \
+    -rfbport "${VNC_LAN_PORT:-5901}" \
+    -listen 0.0.0.0 \
+    -forever \
+    -passwd "$VNC_LAN_PASSWORD" \
+    -shared \
+    -noxdamage \
+    2>/dev/null &
+  sleep 1
+  echo "[VNC] Network view started on port ${VNC_LAN_PORT:-5901}"
+fi
 
 # 3. Prepare Chrome. Per-launch prep (preferences, session cleanup, locks) runs
 #    inside the supervisor loop below, since the active user-data dir can change
