@@ -1,0 +1,220 @@
+/**
+ * The bridge between the tunnel and the browser's debugging socket, against two
+ * real WebSocket servers on local ports: one stands in for the browser, the
+ * other for the server end of the tunnel.
+ *
+ * MIRROR: the desktop repo carries the same cases for its copy of
+ * cdp-bridge.ts (src/main/__tests__/cdp-bridge.test.ts). A case added here
+ * belongs there too.
+ */
+
+import assert from "node:assert/strict";
+import { after, afterEach, before, beforeEach, describe, it } from "node:test";
+import type { AddressInfo } from "node:net";
+import WebSocket, { WebSocketServer } from "ws";
+import { createCdpBridge } from "../src/cdp-bridge.js";
+
+/** The bridge resumes a paused tab itself when the server has not after 500 ms. */
+const AFTER_AUTO_RESUME_MS = 700;
+
+interface Listener {
+  server: WebSocketServer;
+  url: string;
+  /** The server-side socket of the one connection each test makes. */
+  socket: () => WebSocket;
+  /** Text frames parsed, binary frames kept as buffers. */
+  received: Array<Record<string, unknown> | Buffer>;
+}
+
+async function listen(): Promise<Listener> {
+  const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await new Promise<void>((resolve) => server.once("listening", () => resolve()));
+  let current: WebSocket | null = null;
+  const listener: Listener = {
+    server,
+    url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    socket: () => {
+      if (!current) throw new Error("nothing has connected yet");
+      return current;
+    },
+    received: [],
+  };
+  server.on("connection", (socket) => {
+    current = socket;
+    socket.on("message", (raw, isBinary) => {
+      listener.received.push(isBinary ? (raw as Buffer) : JSON.parse(raw.toString()));
+    });
+  });
+  return listener;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function until(condition: () => boolean, what: string, timeoutMs = 3000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await sleep(10);
+  }
+}
+
+let chrome: Listener;
+let tunnel: Listener;
+let tunnelWs: WebSocket;
+let bridge: { close: () => void };
+let reconnects = 0;
+let newTargets = 0;
+
+before(async () => {
+  chrome = await listen();
+  tunnel = await listen();
+});
+
+beforeEach(async () => {
+  chrome.received = [];
+  tunnel.received = [];
+  reconnects = 0;
+  newTargets = 0;
+  tunnelWs = new WebSocket(tunnel.url);
+  await new Promise<void>((resolve) => tunnelWs.once("open", () => resolve()));
+  bridge = await createCdpBridge({
+    cdpWsUrl: chrome.url,
+    tunnelWs,
+    onPlaywrightReconnect: () => reconnects++,
+    onNewTarget: () => newTargets++,
+  });
+});
+
+afterEach(() => {
+  bridge.close();
+  tunnelWs.terminate();
+});
+
+after(async () => {
+  for (const listener of [chrome, tunnel]) {
+    for (const client of listener.server.clients) client.terminate();
+    await new Promise<void>((resolve) => listener.server.close(() => resolve()));
+  }
+});
+
+/** What the server end of the tunnel sends down: one command for the browser. */
+function fromServer(command: Record<string, unknown>): void {
+  tunnel.socket().send(JSON.stringify({ type: "cdp", data: JSON.stringify(command) }));
+}
+
+/** The commands and events the server end received, unwrapped. */
+function relayedToServer(): Array<Record<string, unknown>> {
+  return tunnel.received
+    .filter((msg): msg is Record<string, unknown> => !Buffer.isBuffer(msg) && msg.type === "cdp")
+    .map((msg) => JSON.parse(msg.data as string));
+}
+
+const pausedTab = {
+  method: "Target.attachedToTarget",
+  params: { sessionId: "session-abcdef123456", waitingForDebugger: true },
+};
+
+describe("relaying", () => {
+  it("passes a command from the server to the browser unchanged", async () => {
+    fromServer({ id: 1, method: "Page.enable" });
+    await until(() => chrome.received.length === 1, "the command");
+
+    assert.deepEqual(chrome.received[0], { id: 1, method: "Page.enable" });
+  });
+
+  it("opens new tabs in the background", async () => {
+    fromServer({ id: 2, method: "Target.createTarget", params: { url: "about:blank" } });
+    await until(() => chrome.received.length === 1, "the command");
+
+    assert.deepEqual(chrome.received[0], {
+      id: 2,
+      method: "Target.createTarget",
+      params: { url: "about:blank", background: true, focus: false },
+    });
+  });
+
+  it("passes what the browser says to the server, text and binary", async () => {
+    chrome.socket().send(JSON.stringify({ id: 1, result: {} }));
+    chrome.socket().send(Buffer.from([1, 2, 3]));
+    await until(() => tunnel.received.length === 2, "both frames");
+
+    assert.deepEqual(tunnel.received[0], { type: "cdp", data: '{"id":1,"result":{}}' });
+    assert.deepEqual(tunnel.received[1], {
+      type: "cdpBinary",
+      data: Buffer.from([1, 2, 3]).toString("base64"),
+    });
+  });
+
+  it("passes binary from the server to the browser", async () => {
+    tunnel
+      .socket()
+      .send(JSON.stringify({ type: "cdpBinary", data: Buffer.from("abc").toString("base64") }));
+    await until(() => chrome.received.length === 1, "the frame");
+
+    assert.deepEqual(chrome.received[0], Buffer.from("abc"));
+  });
+
+  it("leaves messages that are not for the browser alone", async () => {
+    tunnel.socket().send(JSON.stringify({ type: "startSession" }));
+    fromServer({ id: 3, method: "Page.enable" });
+    await until(() => chrome.received.length === 1, "the command");
+
+    assert.deepEqual(chrome.received, [{ id: 3, method: "Page.enable" }]);
+  });
+
+  it("reports the first Target.setAutoAttach, once", async () => {
+    fromServer({ id: 4, method: "Target.setAutoAttach" });
+    fromServer({ id: 5, method: "Target.setAutoAttach" });
+    await until(() => chrome.received.length === 2, "both commands");
+
+    assert.equal(reconnects, 1);
+  });
+});
+
+describe("a tab that waits for the debugger", () => {
+  it("is resumed by the bridge when the server does not, and the reply stays here", async () => {
+    chrome.socket().send(JSON.stringify(pausedTab));
+    await sleep(AFTER_AUTO_RESUME_MS);
+
+    assert.equal(newTargets, 1);
+    assert.deepEqual(chrome.received, [
+      {
+        id: 1_000_000,
+        method: "Runtime.runIfWaitingForDebugger",
+        sessionId: "session-abcdef123456",
+      },
+    ]);
+
+    // The browser answers the bridge's own command. The server never asked, so
+    // it must not see the answer; the event after it must still arrive.
+    chrome.socket().send(JSON.stringify({ id: 1_000_000, result: {} }));
+    chrome.socket().send(JSON.stringify({ method: "Page.loadEventFired" }));
+    await until(() => relayedToServer().length === 2, "the event after the reply");
+
+    assert.deepEqual(relayedToServer(), [pausedTab, { method: "Page.loadEventFired" }]);
+  });
+
+  it("is left to the server when the server resumes it in time", async () => {
+    chrome.socket().send(JSON.stringify(pausedTab));
+    await until(() => relayedToServer().length === 1, "the event");
+    fromServer({
+      id: 9,
+      method: "Runtime.runIfWaitingForDebugger",
+      sessionId: "session-abcdef123456",
+    });
+    await sleep(AFTER_AUTO_RESUME_MS);
+
+    assert.deepEqual(chrome.received, [
+      { id: 9, method: "Runtime.runIfWaitingForDebugger", sessionId: "session-abcdef123456" },
+    ]);
+  });
+
+  it("still passes a reply from the server's own command with any other id", async () => {
+    chrome.socket().send(JSON.stringify({ id: 9, result: {} }));
+    await until(() => relayedToServer().length === 1, "the reply");
+
+    assert.deepEqual(relayedToServer(), [{ id: 9, result: {} }]);
+  });
+});
