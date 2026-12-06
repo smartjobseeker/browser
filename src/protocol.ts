@@ -47,8 +47,8 @@ export interface TunnelPong {
 /**
  * Client → Server: forward a tunnel-client log line for cross-process
  * debugging. The server attaches `run_id` (looked up from the connection's
- * active scrape binding) and inserts into `scraper_logs` with
- * `source='tunnel'`. Dropped when no scrape is bound to the connection.
+ * active import binding) and inserts into `scraper_logs` with
+ * `source='tunnel'`. Dropped when no import run is bound to the connection.
  *
  * `stepId`, when set, was inherited from a server-issued command's stepId —
  * lets the UI group cloud + tunnel logs under the same step subtree.
@@ -255,7 +255,7 @@ export interface TunnelPing {
 
 /**
  * Server → Client: configure tunnel-client log forwarding for the current
- * session. Sent once when a scrape session opens. `verbose=true` tells the
+ * session. Sent once when an import session opens. `verbose=true` tells the
  * client to forward debug-level log lines too; off by default. `runId` is
  * informational (the server already knows it from the connection binding).
  */
@@ -392,8 +392,8 @@ export interface TunnelRawKeyEvent {
  * Server → Client: open a new tab in the running Chrome and navigate it to
  * `url`. Used by the "Open browser" button on the task page — lets the
  * user reach the platform in their NAS Chrome (via VNC) to fix things
- * the scraper can't, e.g. toggle a site's display language. No session,
- * no CDP bridge, no scrape — just a Target.createTarget through the
+ * the importer can't, e.g. toggle a site's display language. No session,
+ * no CDP bridge, no import run — just a Target.createTarget through the
  * browser-level CDP.
  */
 export interface TunnelOpenPage {

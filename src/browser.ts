@@ -18,7 +18,7 @@ import { createCdpBridge } from "./cdp-bridge.js";
 import { startVncRelay, handleVncData, stopVncRelay } from "./vnc-relay.js";
 import type { ClientMessage, ServerMessage } from "./protocol.js";
 import { TunnelConnection } from "./tunnel-connection.js";
-import { computeBezierPath } from "./stealth-path.js";
+import { computeBezierPath } from "./pointer-path.js";
 
 // Capabilities advertised in the startup log so a quick `docker logs` grep
 // can confirm which dispatcher build is running (helps disambiguate cached
@@ -1437,13 +1437,13 @@ async function handleRawKeyEvent(msg: {
 
 /**
  * Manual-browser entrypoint: open a new tab in the already-running Chrome
- * and navigate to `url`. Independent of any scrape session — works while
- * a scrape is in progress (it just adds a tab next to the scraper's tab)
- * AND between scrapes (no CDP bridge required).
+ * and navigate to `url`. Independent of any import session — works while
+ * an import is in progress (it just adds a tab next to the importer's tab)
+ * AND between imports (no CDP bridge required).
  *
  * Routes via the browser-level CDP `Target.createTarget`, which both
- * creates and activates the new target. We don't touch the scraper's
- * existing CDP bridge or page sessions, so the running scrape is
+ * creates and activates the new target. We don't touch the importer's
+ * existing CDP bridge or page sessions, so the running import is
  * unaffected.
  */
 async function handleOpenPage(requestId: string, url: string): Promise<void> {
@@ -1713,7 +1713,7 @@ async function handleStartSession(_config: {
   profileId?: number;
 }): Promise<void> {
   try {
-    log("Status: scraping");
+    log("Status: importing");
     lastCursorPos = null;
 
     // Stop any existing CDP bridge
@@ -2019,7 +2019,7 @@ function handleMessage(msg: ServerMessage): void {
       break;
 
     case "logConfig":
-      // Server is opening a scrape — switch on debug forwarding if it asked
+      // Server is opening an import run — switch on debug forwarding if it asked
       // for verbose logs; otherwise we still forward info+ levels by default.
       logForwardingVerbose = !!msg.verbose;
       log(

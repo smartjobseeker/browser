@@ -3,11 +3,10 @@
  * inside sjs-browser/src/ — the NAS image is built with `COPY sjs-browser/src/`
  * and run via tsx, so this tree can't import anything outside its own src.
  *
- * MIRROR WARNING: this same math lives in the cloud server tree at
- * src/server/browser/stealth-path.ts (the two trees ship separately and can't
- * share a module across the boundary). The copies MUST stay identical so
- * the pointer moves the same way on the tunnel and on the server side.
- * src/server/browser/__tests__/bezier-drift.test.ts fails if they diverge.
+ * MIRROR WARNING: this same math lives in the server tree (the two trees ship
+ * separately and can't share a module across the boundary). The copies MUST
+ * stay identical so the pointer moves the same way on the tunnel and on the
+ * server side. A test in the server tree fails if they diverge.
  */
 
 export interface BezierPoint {

@@ -14,7 +14,7 @@ const apiToken = process.env.SJS_API_TOKEN;
 
 if (!serverUrl) {
   console.error("[FATAL] SJS_SERVER_URL is required");
-  console.error("  Example: wss://app.smartjobseeker.com/tunnel");
+  console.error("  Example: wss://www.smartjobseeker.com/tunnel");
   process.exit(1);
 }
 
