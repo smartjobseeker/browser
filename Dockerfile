@@ -16,6 +16,8 @@
 #   SJS_API_TOKEN   — API token from the SJS dashboard
 #
 # Optional env vars:
+#   SJS_CHROME_ROOT     — "1" runs Chrome as root, as images before this did
+#   SJS_CHROME_SANDBOX  — "off" keeps Chrome's sandbox off even where it works
 #   SJS_VNC_PORT        — VNC port (default 5900)
 #   SJS_PROXY_URL       — Proxy URL for Chrome
 #   SJS_VNC_PASSWORD    — your own password; switches on VNC for a client on
@@ -168,6 +170,11 @@ RUN set -eu \
     && rm "/tmp/${NODE_TARBALL}" \
     # Fail here, loudly, rather than several layers downstream.
     && node --version && npm --version
+
+# The user Chrome runs as (chrome-common.sh, "Who runs Chrome"). A fixed id,
+# so the profiles on a mounted volume keep one owner across images.
+RUN groupadd --gid 10001 sjs \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin sjs
 
 # Create data directory for Chrome profile persistence
 RUN mkdir -p /data/sessions/chrome-user-data

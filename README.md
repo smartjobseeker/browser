@@ -129,6 +129,30 @@ sudo k3s crictl rmi  docker.io/gitaarik036/sjs-browser:latest
 sudo k3s crictl images | grep sjs-browser   # list cached versions
 ```
 
+### Chrome inside the container
+
+Chrome runs as an ordinary user of the image (`sjs`, id 10001), not as root.
+On the first start of this image the profiles under `/data/sessions` are
+handed to that user; your sign-ins stay. If a profile cannot be handed over (a
+read-only or network volume that refuses a change of owner), Chrome runs as
+root for that profile, as older images did, and the log says so.
+`SJS_CHROME_ROOT=1` runs it as root on purpose.
+
+Chrome's own sandbox, which keeps a page's process away from the rest of the
+browser, needs namespaces that a container may not create by default. At
+start the container asks Chrome whether its sandbox works here and logs
+`[Chrome] Sandbox: on` or `off`. To switch it on, let the container create
+namespaces:
+
+```yaml
+cap_add:
+  - SYS_ADMIN
+```
+
+or run it with a seccomp profile that permits user namespaces. Without either
+the image works as before, with the sandbox off. `SJS_CHROME_SANDBOX=off`
+keeps it off even where it would work.
+
 ### Which version is running, and rolling back
 
 The container logs its app-code version on startup:

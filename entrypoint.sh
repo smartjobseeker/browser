@@ -44,6 +44,17 @@ elif [ -n "${SJS_VNC_PASSWORD:-}" ]; then
 fi
 SESSION_DIR="/data/sessions/chrome-user-data"
 SOCAT_BIND_ADDR="127.0.0.1"
+# Chrome runs as the image's own user, not as root, and with its sandbox on
+# wherever the container allows one (chrome-common.sh has the why and the
+# fallbacks). SJS_CHROME_ROOT=1 runs it as root, as images before this did.
+# shellcheck disable=SC2034 # read by chrome-common.sh
+CHROME_RUN_AS="sjs"
+if [ "${SJS_CHROME_ROOT:-}" = "1" ]; then
+  CHROME_RUN_AS=""
+  echo "[Chrome] SJS_CHROME_ROOT=1: Chrome runs as root"
+fi
+# shellcheck disable=SC2034 # read by chrome-common.sh
+CHROME_SANDBOX="${SJS_CHROME_SANDBOX:-auto}"
 
 # Start Chrome + VNC + socat (shared logic)
 # shellcheck source=chrome-common.sh

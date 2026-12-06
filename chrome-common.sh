@@ -15,6 +15,9 @@
 #   SESSION_DIR        — Chrome user data directory
 #   SOCAT_BIND_ADDR    — socat bind address: "0.0.0.0" (chrome) or "127.0.0.1" (tunnel)
 #   EXTRA_CHROME_ARGS  — Array of extra Chrome flags (optional)
+#   CHROME_RUN_AS      — user Chrome runs as instead of root (optional; see
+#                        "Who runs Chrome" below)
+#   CHROME_SANDBOX     — "auto" (default) or "off"
 #
 # Exports after sourcing:
 #   CHROME_PID, VNC_PID, XVFB_PID, SOCAT_PID
@@ -96,6 +99,78 @@ resolve_desired_profile_dir() {
   esac
 }
 
+# --- Who runs Chrome ---
+# Chrome renders pages from anywhere, so it should not be root, not even in a
+# container: a hole in the browser then lands on a user who owns nothing but
+# the profiles. With CHROME_RUN_AS set, Chrome runs as that user. Everything
+# else here (Xvfb, VNC, socat, the tunnel runtime) stays as it was.
+#
+# It falls back to root, and says so, wherever that cannot work: the user is
+# missing from the image, the container may not switch user, or a profile
+# directory cannot be handed over (a read-only or network volume, or no CHOWN
+# capability). A container that is itself not root runs Chrome as whoever it
+# is.
+CHROME_AS=()
+CHROME_IS_ROOT=1
+if [ "$(id -u)" != "0" ]; then
+  CHROME_IS_ROOT=0
+  echo "[Chrome] This container is not root; Chrome runs as uid $(id -u)"
+elif [ -n "${CHROME_RUN_AS:-}" ]; then
+  if id "$CHROME_RUN_AS" > /dev/null 2>&1; then
+    CHROME_HOME=$(getent passwd "$CHROME_RUN_AS" | cut -d: -f6)
+    CHROME_GROUP=$(id -gn "$CHROME_RUN_AS")
+    CHROME_AS=(setpriv --reuid="$CHROME_RUN_AS" --regid="$CHROME_RUN_AS" --init-groups
+      env HOME="$CHROME_HOME" USER="$CHROME_RUN_AS" LOGNAME="$CHROME_RUN_AS")
+    # Asked before anything is handed over: a container without the SETUID
+    # and SETGID capabilities cannot become another user at all.
+    if "${CHROME_AS[@]}" true 2> /dev/null; then
+      CHROME_IS_ROOT=0
+      echo "[Chrome] Runs as user $CHROME_RUN_AS, not as root"
+    else
+      CHROME_AS=()
+      echo "[Chrome] This container may not switch user (no SETUID/SETGID capability); Chrome runs as root"
+    fi
+  else
+    echo "[Chrome] No user '$CHROME_RUN_AS' in this image; Chrome runs as root"
+  fi
+fi
+
+# Hand a profile directory to the user Chrome runs as. The preparation above
+# it runs as root, and a profile made by an earlier image is root's. Only what
+# is not the user's yet is touched, so a large profile costs one walk. Fails
+# when the user still cannot write there afterwards.
+own_profile() {
+  local dir="$1"
+  [ ${#CHROME_AS[@]} -gt 0 ] || return 0
+  find "$dir" \! -user "$CHROME_RUN_AS" -exec chown -h "$CHROME_RUN_AS:$CHROME_GROUP" {} + 2> /dev/null
+  "${CHROME_AS[@]}" test -w "$dir" && "${CHROME_AS[@]}" test -w "$dir/Default/Preferences"
+}
+
+# --- The sandbox ---
+# Chrome's own sandbox keeps a page's process away from the rest of the
+# browser. As root Chrome refuses to use it, and a container by default may
+# not create the namespaces it needs, which is why this image ran with
+# --no-sandbox. Running as a user makes it possible where the container allows
+# it (docker run --cap-add SYS_ADMIN, or a seccomp profile that permits user
+# namespaces). Whether it does is asked of Chrome itself: one headless start
+# with the sandbox on. Only when that works is --no-sandbox left out.
+CHROME_SANDBOX_ARGS=(--no-sandbox)
+if [ "$CHROME_IS_ROOT" = "0" ] && [ "${CHROME_SANDBOX:-auto}" != "off" ]; then
+  # No directory (the switch of user itself is not allowed here) is a "no".
+  PROBE_DIR=$("${CHROME_AS[@]}" mktemp -d /tmp/sandbox-probe.XXXXXX 2> /dev/null) || PROBE_DIR=""
+  if [ -n "$PROBE_DIR" ] && "${CHROME_AS[@]}" timeout 30 google-chrome-stable --headless=new --disable-gpu \
+    --disable-dev-shm-usage --no-first-run --user-data-dir="$PROBE_DIR" \
+    --dump-dom about:blank > /dev/null 2>&1; then
+    CHROME_SANDBOX_ARGS=()
+    echo "[Chrome] Sandbox: on"
+  else
+    echo "[Chrome] Sandbox: off (this container may not create the namespaces it needs; see the README)"
+  fi
+  if [ -n "$PROBE_DIR" ]; then rm -rf "$PROBE_DIR"; fi
+elif [ "$CHROME_IS_ROOT" = "0" ]; then
+  echo "[Chrome] Sandbox: off (CHROME_SANDBOX=off)"
+fi
+
 # =============================================================================
 # Start services
 # =============================================================================
@@ -151,7 +226,8 @@ echo "[Chrome] Using viewport: $VIEWPORT"
 CHROME_ARGS=(
   --remote-debugging-port="$INTERNAL_CDP_PORT"
   --remote-debugging-address=0.0.0.0
-  --no-sandbox
+  # NOTE: --no-sandbox is added per launch below, only where it is needed
+  #       (see "The sandbox" above).
   --no-first-run
   --no-default-browser-check
   --disable-background-networking
@@ -213,6 +289,15 @@ fi
     setup_preferences "$UDD"
     cleanup_session_data "$UDD"
     cleanup_locks "$UDD"
+    # Who runs this launch: the user, once the profile is theirs. Root, with
+    # the sandbox off as root needs it, when it cannot be handed over.
+    RUN_AS=("${CHROME_AS[@]}")
+    RUN_SANDBOX=("${CHROME_SANDBOX_ARGS[@]}")
+    if ! own_profile "$UDD"; then
+      echo "[Chrome] WARNING: $UDD cannot be handed to $CHROME_RUN_AS (a read-only or network volume, or no CHOWN capability?); this launch runs as root"
+      RUN_AS=()
+      RUN_SANDBOX=(--no-sandbox)
+    fi
     echo "$UDD" > "$CURRENT_PROFILE_FILE"
     echo "[Chrome] Launching on profile dir: $UDD"
     # Drop Chrome's container noise from stderr. In a container there is no
@@ -230,7 +315,7 @@ fi
     #
     # Matches specific known-benign patterns, never a blanket stderr drop, so a
     # real Chrome error still reaches the log.
-    google-chrome-stable "${CHROME_ARGS[@]}" --user-data-dir="$UDD" about:blank \
+    "${RUN_AS[@]}" google-chrome-stable "${RUN_SANDBOX[@]}" "${CHROME_ARGS[@]}" --user-data-dir="$UDD" about:blank \
       2> >(grep --line-buffered -vE 'dbus/(bus|object_proxy)\.cc|PHONE_REGISTRATION_ERROR|UPower/devices' >&2) &
     CHROME_CHILD=$!
     # Respawn onto a new profile dir as soon as the runtime requests one.
