@@ -53,6 +53,9 @@ setup_preferences() {
 # --- Session data cleanup (clear tabs but keep cookies/login) ---
 cleanup_session_data() {
   local user_data_dir="${1:-$SESSION_DIR}"
+  # Local on purpose: a caller's own `dir` would otherwise be this loop's last
+  # value afterwards (a shell function sees its caller's variables).
+  local dir
   for dir in "$user_data_dir/Default/Sessions" "$user_data_dir/Default/Session Storage"; do
     if [ -d "$dir" ]; then
       rm -rf "$dir"
@@ -118,7 +121,8 @@ resolve_desired_profile_dir() {
 # root never writes into it and Chrome never runs as root on it again. A
 # browser that was taken over could otherwise leave a link in its profile for
 # root to follow at the next launch, or make the profile unwritable to be
-# started as root.
+# started as root. The one exception is asked for by name: with CHROME_RUN_AS
+# empty Chrome runs as root wherever it is pointed (mark_profile_root below).
 CHROME_AS=()
 CHROME_IS_ROOT=1
 if [ "$(id -u)" != "0" ]; then
@@ -187,20 +191,33 @@ profile_state() {
   fi
 }
 
+# Chrome is about to run as root on this profile (SJS_CHROME_ROOT=1, or a
+# container that may not switch user). If the profile was the user's, the
+# files root makes in it from now on are not, and a later launch as the user
+# could not write them. So the directory itself goes back to root first. That
+# is what profile_state reads as "not handed over", and the next launch as the
+# user hands the whole profile over again, by its own careful rules.
+mark_profile_root() {
+  local profile="$1"
+  if [ -d "$profile" ] && [ ! -L "$profile" ] && [ "$(stat -c %u "$profile")" != "0" ]; then
+    chown -h 0:0 "$profile" 2> /dev/null || true
+  fi
+}
+
 # The per-launch preparation, run as whoever runs this launch. As the user it
 # goes through a shell of the user's own: root does not open a file in a
 # directory the user controls.
 prepare_profile() {
-  local dir="$1"
+  local profile="$1"
   shift
   if [ $# -eq 0 ]; then
-    setup_preferences "$dir"
-    cleanup_session_data "$dir"
-    cleanup_locks "$dir"
+    setup_preferences "$profile"
+    cleanup_session_data "$profile"
+    cleanup_locks "$profile"
   else
     # shellcheck disable=SC2016 # the inner shell expands these, not this one
     "$@" bash -c "$(declare -f setup_preferences cleanup_session_data cleanup_locks)"'
-      setup_preferences "$1"; cleanup_session_data "$1"; cleanup_locks "$1"' prepare "$dir"
+      setup_preferences "$1"; cleanup_session_data "$1"; cleanup_locks "$1"' prepare "$profile"
   fi
 }
 
@@ -366,6 +383,8 @@ fi
           continue
           ;;
       esac
+    elif [ "$CHROME_IS_ROOT" = "1" ]; then
+      mark_profile_root "$UDD"
     fi
     prepare_profile "$UDD" "${RUN_AS[@]}"
     echo "$UDD" > "$CURRENT_PROFILE_FILE"
