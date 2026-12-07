@@ -1,5 +1,5 @@
 {
-  "URLBlocklist": ["file://*"],
+  "URLBlocklist": ["file://*", "127.0.0.1", "localhost", "[::1]", "[::ffff:7f00:1]", "0.0.0.0"],
   "AllowFileSelectionDialogs": false,
   "DownloadRestrictions": 3,
   "ExtensionInstallBlocklist": ["*"]

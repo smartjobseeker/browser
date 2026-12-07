@@ -1,7 +1,8 @@
 /**
  * The managed Chrome policy baked into the image closes the browser's own
  * controls to the keyboard the live view relays: no `file:` address, no OS
- * file dialog, no download. What each key does, and that it leaves the CDP
+ * file dialog, no download. It also keeps every page off the container's own
+ * loopback addresses, where the browser's debugging port answers. What each key does, and that it leaves the CDP
  * port the bridge drives untouched, was tried in a throwaway container
  * against the real image browser (Chrome 149 and 158); chrome-policies/README.md
  * and the ops repo planning/PRE-LAUNCH-REVIEW.md 3.15 have the notes. This
@@ -33,8 +34,20 @@ describe("managed Chrome policy", () => {
     ]);
   });
 
-  it("refuses every file: address", () => {
-    assert.deepEqual(policy.URLBlocklist, ["file://*"]);
+  it("refuses every file: address, and every page on the container's own loopback", () => {
+    // The loopback entries keep pages off the browser's debugging port: a page
+    // loaded from that port's own address is accepted by Chrome 158 as a
+    // debugging client, past the command filter. Each entry was tried; the
+    // README has the notes. Removing one reopens that without any test of
+    // behaviour failing, so the list is pinned here.
+    assert.deepEqual(policy.URLBlocklist, [
+      "file://*",
+      "127.0.0.1",
+      "localhost",
+      "[::1]",
+      "[::ffff:7f00:1]",
+      "0.0.0.0",
+    ]);
   });
 
   it("shuts the OS file dialogs the keyboard would open", () => {
