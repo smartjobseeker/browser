@@ -36,6 +36,7 @@ Smart Job Seeker's design keeps the **client on your device open** and the
 | `bootstrap.sh` | On-start auto-update: fetch → verify signature → run latest |
 | `entrypoint.sh`, `chrome-common.sh` | Container startup + Chrome supervisor |
 | `scripts/chrome-pin.sh` | Checks and bumps the pinned Chrome version |
+| `chrome-policies/` | Managed Chrome policy baked into the image: no `file:` addresses, file dialogs or downloads from the browser's own controls |
 | `release.pub` | minisign public key for verifying release tarballs |
 | `docker-compose.example.yml` | Starting point for your own deployment |
 

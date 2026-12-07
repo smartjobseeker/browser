@@ -188,6 +188,18 @@ RUN npm install
 # Public key the bootstrap uses to verify downloaded release tarballs.
 COPY release.pub /sjs-browser/release.pub
 
+# Managed Chrome policy. The live view relays the viewer's keyboard to the
+# browser's own controls (the address bar, the menus), which the command
+# filter (src/cdp-guard.ts) and the device rules (src/device-rules.ts) do not
+# sit in front of: they guard what the SERVER sends over the tunnel, not what
+# the keyboard reaches. Without this a typed `file:` address opens a file of
+# the container on the screen the view relays. The policy refuses `file:`
+# addresses however typed, shuts the OS file dialogs (open/save/print-to-file)
+# and all downloads. Chrome reads every *.json here at startup, for every
+# profile and whether Chrome runs as the user or as root. See
+# chrome-policies/README.md and the ops repo planning/PRE-LAUNCH-REVIEW.md 3.15.
+COPY chrome-policies/managed/ /etc/opt/chrome/policies/managed/
+
 # Shared Chrome startup logic (vendored copy; canonical source is the cloud
 # chrome/ image — keep the two in sync, see chrome-build-unification).
 COPY chrome-common.sh /chrome-common.sh
