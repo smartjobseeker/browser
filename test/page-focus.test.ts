@@ -116,6 +116,8 @@ describe("whether a page has the keyboard", () => {
     pages = { one: true };
 
     assert.equal(await somePageHasKeyboardFocus(port), true);
+    const worldName = (asked[1]?.command.params as { worldName?: string } | undefined)?.worldName;
+    assert.match(String(worldName), /^sjs-device-[0-9a-f-]{36}$/);
     assert.deepEqual(
       asked.map((entry) => entry.command),
       [
@@ -123,7 +125,7 @@ describe("whether a page has the keyboard", () => {
         {
           id: 2,
           method: "Page.createIsolatedWorld",
-          params: { frameId: "frame-of-one", worldName: "sjs-device" },
+          params: { frameId: "frame-of-one", worldName },
         },
         {
           id: 3,
@@ -132,6 +134,18 @@ describe("whether a page has the keyboard", () => {
         },
       ],
     );
+  });
+
+  it("asks every time in a world of a new name", async () => {
+    pages = { one: true };
+
+    await somePageHasKeyboardFocus(port);
+    await somePageHasKeyboardFocus(port);
+    const names = asked
+      .filter((entry) => entry.command.method === "Page.createIsolatedWorld")
+      .map((entry) => (entry.command.params as { worldName?: string }).worldName);
+    assert.equal(names.length, 2);
+    assert.notEqual(names[0], names[1]);
   });
 
   it("says no when no page has it, as when the address bar does", async () => {

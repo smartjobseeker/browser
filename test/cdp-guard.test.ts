@@ -161,6 +161,22 @@ describe("this machine's files and permissions", () => {
     );
   });
 
+  it("keeps the server out of the world the device asks its questions in", () => {
+    for (const method of ["Page.createIsolatedWorld", "Page.addScriptToEvaluateOnNewDocument"]) {
+      for (const worldName of ["sjs-device", "sjs-device-3a5a4c1e-0000-4000-8000-000000000000"]) {
+        assert.equal(
+          guardCommand({ id: 14, method, params: { frameId: "f", source: "1", worldName } }).action,
+          "refuse",
+          `${method} ${worldName}`,
+        );
+      }
+      assert.deepEqual(
+        guardCommand({ id: 15, method, params: { frameId: "f", source: "1", worldName: "util" } }),
+        { action: "pass" },
+      );
+    }
+  });
+
   it("does not let the server make every page claim the keyboard focus", () => {
     for (const enabled of [true, false]) {
       assert.deepEqual(

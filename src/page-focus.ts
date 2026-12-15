@@ -36,8 +36,21 @@
  * belongs there too.
  */
 
+import { randomUUID } from "node:crypto";
 import http from "node:http";
 import WebSocket from "ws";
+
+/**
+ * The start of the name of the world the question is asked in. A world is
+ * shared by name with every other connection to the page, the server's
+ * included, so a fixed name let the server put a script in it beforehand
+ * that answers yes (tried on Chrome 158, 2026-12-15). Each question gets a
+ * world of a new name, and cdp-guard.ts refuses a world under this prefix.
+ * The server is told a new world was made, and could in principle reach it
+ * before the question does; it would need a command through the tunnel to
+ * arrive before the next one this client sends to its own browser.
+ */
+export const DEVICE_WORLD_PREFIX = "sjs-device";
 
 /** Control characters: keys, not text. Enter comes from its own request, never from the text. */
 // eslint-disable-next-line no-control-regex
@@ -109,7 +122,10 @@ function pageHasFocus(pageWsUrl: string, timeoutMs: number): Promise<boolean> {
         const frameId = (msg.result.frameTree as { frame?: { id?: unknown } } | undefined)?.frame
           ?.id;
         if (typeof frameId !== "string") return finish(false);
-        send(2, "Page.createIsolatedWorld", { frameId, worldName: "sjs-device" });
+        send(2, "Page.createIsolatedWorld", {
+          frameId,
+          worldName: `${DEVICE_WORLD_PREFIX}-${randomUUID()}`,
+        });
       } else if (msg.id === 2) {
         const contextId = msg.result.executionContextId;
         if (typeof contextId !== "number") return finish(false);

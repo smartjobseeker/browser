@@ -46,6 +46,8 @@
  * belongs there too.
  */
 
+import { DEVICE_WORLD_PREFIX } from "./page-focus.js";
+
 export interface CdpCommand {
   id?: number;
   method?: string;
@@ -123,6 +125,12 @@ const WEB_SCHEMES = new Set(["http:", "https:", "data:", "blob:"]);
  */
 const ABOUT_PAGES = new Set(["blank", "srcdoc"]);
 
+/** Commands that make or reach a named world in a page. */
+const WORLD_COMMANDS = new Set([
+  "Page.createIsolatedWorld",
+  "Page.addScriptToEvaluateOnNewDocument",
+]);
+
 /** Commands that load an address the server names. */
 const ADDRESS_COMMANDS = new Set([
   "Page.navigate",
@@ -187,6 +195,14 @@ export function guardCommand(command: CdpCommand): GuardVerdict {
     const files = (command.params?.data as { files?: unknown } | undefined)?.files;
     if (Array.isArray(files) && files.length > 0) {
       return { action: "refuse", reason: "this device does not attach its files to a page" };
+    }
+  }
+
+  if (WORLD_COMMANDS.has(method)) {
+    const worldName = command.params?.worldName;
+    if (typeof worldName === "string" && worldName.startsWith(DEVICE_WORLD_PREFIX)) {
+      // The world the device asks its own questions in (page-focus.ts).
+      return { action: "refuse", reason: "this device keeps its own world to itself" };
     }
   }
 
