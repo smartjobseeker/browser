@@ -180,6 +180,10 @@ export class TunnelConnection {
 
     if (this.ws) {
       this.ws.removeAllListeners();
+      // A socket still connecting reports its end as an error ("closed before
+      // the connection was established"); with no listener left that error
+      // is thrown, and it takes the process with it.
+      this.ws.on("error", () => {});
       this.ws.terminate();
       this.ws = null;
     }

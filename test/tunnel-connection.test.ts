@@ -223,4 +223,23 @@ describe("after a close", () => {
       false,
     );
   });
+
+  it("can be disconnected while it is still connecting", async () => {
+    // The socket's own error for this ("closed before the connection was
+    // established") once had no listener left and was thrown: the test runner
+    // reports that as a failure, the app as a crash.
+    const thrown: unknown[] = [];
+    const record = (err: unknown) => thrown.push(err);
+    process.on("uncaughtException", record);
+    try {
+      const observed = connect();
+      connection?.disconnect();
+      await sleep(200);
+
+      assert.deepEqual(thrown, []);
+      assert.equal(observed.statuses.at(-1), "disconnected");
+    } finally {
+      process.off("uncaughtException", record);
+    }
+  });
 });
