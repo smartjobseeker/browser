@@ -18,6 +18,8 @@ describe("addresses", () => {
       "https://example.com/jobs?q=1",
       "http://example.com",
       "about:blank",
+      "about:blank#start",
+      "about:srcdoc",
       "data:text/html,<p>hi</p>",
       "blob:https://example.com/3f0c",
     ]) {
@@ -38,7 +40,15 @@ describe("addresses", () => {
   });
 
   it("does not open the browser's own pages or run a script as an address", () => {
-    for (const url of ["chrome://settings", "devtools://devtools", "javascript:alert(1)"]) {
+    for (const url of [
+      "chrome://settings",
+      "devtools://devtools",
+      "javascript:alert(1)",
+      "about:settings",
+      "about:version",
+      "about:downloads",
+      "about:flags",
+    ]) {
       assert.equal(navigate(url).action, "refuse", url);
     }
   });
@@ -149,6 +159,20 @@ describe("this machine's files and permissions", () => {
       guardCommand({ id: 10, method: "Page.setDownloadBehavior", params: { behavior: "allow" } }),
       { action: "answer", result: {} },
     );
+  });
+
+  it("does not let the server make every page claim the keyboard focus", () => {
+    for (const enabled of [true, false]) {
+      assert.deepEqual(
+        guardCommand({
+          id: 13,
+          method: "Emulation.setFocusEmulationEnabled",
+          sessionId: "s1",
+          params: { enabled },
+        }),
+        { action: "answer", result: {} },
+      );
+    }
   });
 
   it("does not let the server switch the system's file dialog back on", () => {

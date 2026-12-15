@@ -111,8 +111,17 @@ const PAGE_DOMAINS = new Set([
   "WebAuthn",
 ]);
 
-/** Schemes a run may open. `about:` and `data:` are how a blank or built page starts. */
-const WEB_SCHEMES = new Set(["http:", "https:", "about:", "data:", "blob:"]);
+/** Schemes a run may open. `data:` is how a built page starts. */
+const WEB_SCHEMES = new Set(["http:", "https:", "data:", "blob:"]);
+
+/**
+ * The two `about:` pages a run starts from. Any other `about:` name is the
+ * browser's own page under another spelling (about:settings is
+ * chrome://settings in the address bar). Chrome 158 does not open those for a
+ * command (tried 2026-12-15: a blank page, or `about:blank#blocked`), but
+ * nothing here should rest on that.
+ */
+const ABOUT_PAGES = new Set(["blank", "srcdoc"]);
 
 /** Commands that load an address the server names. */
 const ADDRESS_COMMANDS = new Set([
@@ -148,7 +157,9 @@ const DOWNLOAD_COMMANDS = new Set(["Browser.setDownloadBehavior", "Page.setDownl
 
 function isWebAddress(url: string): boolean {
   try {
-    return WEB_SCHEMES.has(new URL(url).protocol);
+    const parsed = new URL(url);
+    if (parsed.protocol === "about:") return ABOUT_PAGES.has(parsed.pathname);
+    return WEB_SCHEMES.has(parsed.protocol);
   } catch {
     // Not an address the browser would open either; say no here, where the
     // reason can be given.
@@ -189,6 +200,16 @@ export function guardCommand(command: CdpCommand): GuardVerdict {
   if (DOWNLOAD_COMMANDS.has(method)) {
     // The server's side gets the answer it waits for. Downloads stay
     // refused, by the device's own setting.
+    return { action: "answer", result: {} };
+  }
+
+  if (method === "Emulation.setFocusEmulationEnabled") {
+    // Under focus emulation a page says it has the keyboard focus whether it
+    // has it or not, and that is the question page-focus.ts asks before
+    // anything is typed through the system. The automation library turns it
+    // on for every page it drives, so passed on, it made that check say yes
+    // every time (found 2026-12-15). The server is told it ran; pages go on
+    // reporting the focus they really have.
     return { action: "answer", result: {} };
   }
 

@@ -20,7 +20,9 @@
  *   runs in a world of its own inside the page, where a script the server put
  *   in the page cannot answer for it. While the address bar has the keyboard,
  *   every page says no (tried, also with a page whose own script claims the
- *   focus).
+ *   focus). Focus emulation would make a page say yes regardless, and the
+ *   automation library asks for it on every page, so cdp-guard.ts does not
+ *   pass that command on.
  *
  * When either says no, the text goes through the browser instead, which
  * delivers keys to a page and to nothing else.
