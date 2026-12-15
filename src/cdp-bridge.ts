@@ -10,7 +10,7 @@
 
 import WebSocket from "ws";
 import type { ClientMessage } from "./protocol.js";
-import { answered, guardCommand, refusal, type CdpCommand } from "./cdp-guard.js";
+import { answered, guardCommand, hiddenFromServer, refusal, type CdpCommand } from "./cdp-guard.js";
 
 interface CdpBridgeOptions {
   /** Chrome's CDP WebSocket URL */
@@ -182,6 +182,10 @@ export function createCdpBridge(options: CdpBridgeOptions): Promise<CdpBridge> {
               console.log(`[CDP Bridge] Swallowed reply to our own command (id ${cdp.id})`);
               return;
             }
+
+            // The device's own world, made for its focus question: the server
+            // is not told it exists (cdp-guard.ts, hiddenFromServer).
+            if (hiddenFromServer(cdp)) return;
 
             if (
               cdp.method === "Target.attachedToTarget" &&

@@ -78,7 +78,6 @@ const PAGE_DOMAINS = new Set([
   "CSS",
   "Console",
   "DOM",
-  "Debugger",
   "Emulation",
   "Fetch",
   "HeapProfiler",
@@ -98,7 +97,6 @@ const PAGE_DOMAINS = new Set([
   "Animation",
   "Audits",
   "CacheStorage",
-  "DOMDebugger",
   "DOMSnapshot",
   "DOMStorage",
   "IndexedDB",
@@ -124,6 +122,12 @@ const WEB_SCHEMES = new Set(["http:", "https:", "data:", "blob:"]);
  * nothing here should rest on that.
  */
 const ABOUT_PAGES = new Set(["blank", "srcdoc"]);
+
+/**
+ * Breakpoints and pausing. The automation library uses them only to measure
+ * script coverage, which the server never asks for (checked 2026-12-15).
+ */
+const PAUSING_DOMAINS = new Set(["Debugger", "DOMDebugger", "EventBreakpoints"]);
 
 /** Commands that make or reach a named world in a page. */
 const WORLD_COMMANDS = new Set([
@@ -185,6 +189,11 @@ export function guardCommand(command: CdpCommand): GuardVerdict {
     return { action: "refuse", reason: "this device runs named commands only" };
   }
 
+  if (PAUSING_DOMAINS.has(method.split(".")[0])) {
+    // A paused page holds the device's own question (page-focus.ts) while
+    // the server rewrites what it will be answered with, then lets it go.
+    return { action: "refuse", reason: "this device does not let a page be paused" };
+  }
   if (!PAGE_DOMAINS.has(method.split(".")[0])) {
     return { action: "refuse", reason: "this device runs commands for pages only" };
   }
@@ -240,6 +249,24 @@ export function guardCommand(command: CdpCommand): GuardVerdict {
   }
 
   return { action: "pass" };
+}
+
+/**
+ * True for what the browser says that the server must not hear: that a world
+ * of the device's own was made, with the id that reaches it. Without it the
+ * server would have to guess the id in the moment between the world being
+ * made and the device's question.
+ */
+export function hiddenFromServer(message: {
+  method?: unknown;
+  params?: { context?: { name?: unknown } };
+}): boolean {
+  const name = message.params?.context?.name;
+  return (
+    message.method === "Runtime.executionContextCreated" &&
+    typeof name === "string" &&
+    name.startsWith(DEVICE_WORLD_PREFIX)
+  );
 }
 
 /** The answer the server gets for a command the device answered itself. */

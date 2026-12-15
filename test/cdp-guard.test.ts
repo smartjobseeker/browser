@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { answered, guardCommand, refusal } from "../src/cdp-guard.js";
+import { answered, guardCommand, hiddenFromServer, refusal } from "../src/cdp-guard.js";
 
 const navigate = (url: string) => guardCommand({ id: 1, method: "Page.navigate", params: { url } });
 
@@ -175,6 +175,29 @@ describe("this machine's files and permissions", () => {
         { action: "pass" },
       );
     }
+  });
+
+  it("does not let the server pause a page or set a breakpoint", () => {
+    for (const method of [
+      "Debugger.enable",
+      "Debugger.pause",
+      "Debugger.evaluateOnCallFrame",
+      "DOMDebugger.setInstrumentationBreakpoint",
+      "EventBreakpoints.setInstrumentationBreakpoint",
+    ]) {
+      assert.equal(guardCommand({ id: 16, method }).action, "refuse", method);
+    }
+  });
+
+  it("does not tell the server where the device's own world is", () => {
+    const created = (name: string) => ({
+      method: "Runtime.executionContextCreated",
+      params: { context: { id: 9, name, uniqueId: "u" } },
+    });
+    assert.equal(hiddenFromServer(created("sjs-device-3a5a4c1e")), true);
+    assert.equal(hiddenFromServer(created("")), false);
+    assert.equal(hiddenFromServer(created("__playwright_utility_world__")), false);
+    assert.equal(hiddenFromServer({ method: "Runtime.consoleAPICalled" }), false);
   });
 
   it("does not let the server make every page claim the keyboard focus", () => {
