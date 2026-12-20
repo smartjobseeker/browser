@@ -34,6 +34,7 @@ Smart Job Seeker's design keeps the **client on your device open** and the
 | `src/` | The TypeScript client (run via `tsx` in the container) |
 | `Dockerfile` | Builds the image: Chrome + Xvfb + VNC + the client |
 | `bootstrap.sh` | On-start auto-update: fetch → verify signature → run latest |
+| `enrol.sh` | Picks the device key: `SJS_API_TOKEN`, the kept `/data/device-key`, or a one-time `SJS_ENROL_TOKEN` traded for one |
 | `entrypoint.sh`, `chrome-common.sh` | Container startup + Chrome supervisor |
 | `scripts/chrome-pin.sh` | Checks and bumps the pinned Chrome version |
 | `chrome-policies/` | Managed Chrome policy baked into the image: no `file:` addresses, file dialogs or downloads from the browser's own controls |
@@ -47,6 +48,11 @@ Install instructions, the current Docker Compose template, and the
 **Devices → Add device**. A minimal starting point is in
 `docker-compose.example.yml` — copy it, set `SJS_SERVER_URL` and
 `SJS_API_TOKEN` (from the dashboard), and start the container.
+
+An agent connected to SJS over MCP can do this for you: its `set_up_browser`
+tool gives it the command with a one-time `SJS_ENROL_TOKEN` instead of a key.
+On the first start `enrol.sh` trades that token for the device's own key and
+keeps it in `/data/device-key`, so the volume must persist.
 
 The image auto-updates: on each container start the bootstrap fetches the
 latest signed release from this repo, verifies it, and runs it — so you stay

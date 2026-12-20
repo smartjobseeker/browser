@@ -15,10 +15,10 @@ if [ -z "$SJS_SERVER_URL" ]; then
   exit 1
 fi
 
-if [ -z "$SJS_API_TOKEN" ]; then
-  echo "[FATAL] SJS_API_TOKEN is required (get it from your SJS dashboard)"
-  exit 1
-fi
+# The device key: SJS_API_TOKEN, the key an earlier enrolment kept in /data,
+# or a one-time SJS_ENROL_TOKEN traded for one now (enrol.sh says which wins).
+SJS_API_TOKEN="$(/sjs-browser/enrol.sh)"
+export SJS_API_TOKEN
 
 CDP_PORT=9222
 VNC_PORT="${SJS_VNC_PORT:-5900}"

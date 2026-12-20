@@ -13,7 +13,10 @@
 #
 # Required env vars:
 #   SJS_SERVER_URL  — WebSocket tunnel URL (e.g., wss://www.smartjobseeker.com/tunnel)
-#   SJS_API_TOKEN   — API token from the SJS dashboard
+#   SJS_API_TOKEN   — device key from the SJS dashboard (My Devices), or
+#   SJS_ENROL_TOKEN — a one-time token an agent got from the MCP tool
+#                     set_up_browser, traded on first start for a key kept
+#                     in /data/device-key (enrol.sh)
 #
 # Optional env vars:
 #   SJS_CHROME_ROOT     — "1" runs Chrome as root, as images before this did
@@ -205,7 +208,8 @@ COPY chrome-policies/managed/ /etc/opt/chrome/policies/managed/
 COPY chrome-common.sh /chrome-common.sh
 COPY entrypoint.sh /entrypoint.sh
 COPY bootstrap.sh /sjs-browser/bootstrap.sh
-RUN chmod +x /chrome-common.sh /entrypoint.sh /sjs-browser/bootstrap.sh
+COPY enrol.sh /sjs-browser/enrol.sh
+RUN chmod +x /chrome-common.sh /entrypoint.sh /sjs-browser/bootstrap.sh /sjs-browser/enrol.sh
 
 # Health check — verify Chrome CDP is responsive
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
