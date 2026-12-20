@@ -68,6 +68,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxdamage1 libxfixes3 libxrandr2 libxshmfence1 xdg-utils \
     # Display and VNC
     xvfb x11vnc \
+    # The clipboard bridge between x11vnc and Chrome (chrome-common.sh, 2c)
+    xclip x11-utils \
     # Real X11 key and mouse input
     xdotool \
     # X11 screen capture for debug screenshots (off the Chrome CDP queue,

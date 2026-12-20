@@ -263,13 +263,29 @@ fi
 echo "[Xvfb] Started on display :99"
 
 # 2. VNC server
-x11vnc -display :99 \
+#
+# The clipboard, so a viewer can paste into Chrome (oss lib/vnc/VncView.svelte):
+#
+# X11VNC_AVOID_WINDOWS=never: x11vnc only starts exchanging the clipboard with
+# viewers once one has stayed connected for 45 seconds without a window
+# manager, in case a login screen is still up (guess_dm_gone() in its
+# xevents.c). Each new connection restarts the count. Without it, text pasted
+# into the live view never reached Chrome: a view is rarely open that long,
+# and this display has no login screen to wait for.
+#
+# -nosetclipboard: x11vnc takes CLIPBOARD once and afterwards only swaps the
+# text it hands out, and Chrome keeps what it read until CLIPBOARD changes
+# owner, so every paste after the first pasted the first text again. x11vnc
+# still writes each text it receives to CUT_BUFFER0, and the bridge below
+# (2c) takes CLIPBOARD with it in a new process each time.
+X11VNC_AVOID_WINDOWS=never x11vnc -display :99 \
   -rfbport "$VNC_PORT" \
   -listen "${VNC_BIND_ADDR:-0.0.0.0}" \
   -N -forever \
   -passwd "${VNC_PASSWORD:-secret}" \
   -shared \
   -noxdamage \
+  -nosetclipboard \
   2>/dev/null &
 # shellcheck disable=SC2034 # exported to the sourcing entrypoint (see the header)
 VNC_PID=$!
@@ -280,17 +296,34 @@ echo "[VNC] Started on port $VNC_PORT (${VNC_BIND_ADDR:-0.0.0.0})"
 # asks for one. It has a port and a password of its own, so the first can
 # stay where only this container reaches it.
 if [ -n "${VNC_LAN_PASSWORD:-}" ]; then
-  x11vnc -display :99 \
+  X11VNC_AVOID_WINDOWS=never x11vnc -display :99 \
     -rfbport "${VNC_LAN_PORT:-5901}" \
     -listen 0.0.0.0 \
     -forever \
     -passwd "$VNC_LAN_PASSWORD" \
     -shared \
     -noxdamage \
+    -nosetclipboard \
     2>/dev/null &
   sleep 1
   echo "[VNC] Network view started on port ${VNC_LAN_PORT:-5901}"
 fi
+
+# 2c. The clipboard bridge (see 2). xprop prints a line whenever CUT_BUFFER0
+# changes, and each time a new xclip takes CLIPBOARD with its text and serves
+# it to Chrome; the previous one exits when it loses CLIPBOARD. The viewer
+# waits a moment between the text and Ctrl+V for this to happen. It restarts
+# if xprop goes away, and it is not one of the processes the entrypoint
+# watches: without it only pasting breaks.
+(
+  while true; do
+    xprop -root -spy CUT_BUFFER0 2>/dev/null | while read -r _; do
+      xclip -o -selection buffer-cut 2>/dev/null | xclip -i -selection clipboard 2>/dev/null
+    done
+    sleep 1
+  done
+) &
+echo "[VNC] Clipboard bridge started"
 
 # 3. Prepare Chrome. Per-launch prep (preferences, session cleanup, locks) runs
 #    inside the supervisor loop below, since the active user-data dir can change
