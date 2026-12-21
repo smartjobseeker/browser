@@ -58,11 +58,17 @@ function killedProfile(): void {
 
 /** `prepare_profile <profile> [prefix...]` in a shell that has only the functions. */
 function prepare(...prefix: string[]): void {
+  prepareWith({}, ...prefix);
+}
+
+/** The same, with these added to the environment the launcher has. */
+function prepareWith(env: Record<string, string>, ...prefix: string[]): void {
   const run = spawnSync(
     "bash",
     ["-c", `${functions()}\nprepare_profile "$@"`, "prepare", profile, ...prefix],
     {
       encoding: "utf8",
+      env: { ...process.env, ...env },
     },
   );
   assert.equal(run.status, 0, run.stderr);
@@ -108,6 +114,27 @@ describe("the profile before a launch", () => {
     // `env` stands in for the switch of user: a command that runs its arguments.
     prepare("env");
     assertPrepared();
+  });
+
+  // Chrome takes LANGUAGE only when it makes a profile, and keeps its first
+  // choice in the preferences after that: an existing profile changes
+  // language only here.
+  it("takes the launcher's languages, in a shell of Chrome's user too", () => {
+    killedProfile();
+    prepareWith({ BROWSER_LANGUAGES: "nl-NL,nl,en-US,en" }, "env");
+    assertPrepared();
+    const preferences = JSON.parse(readFileSync(join(profile, "Default", "Preferences"), "utf8"));
+    assert.equal(preferences.intl.accept_languages, "nl-NL,nl,en-US,en");
+    assert.equal(preferences.intl.selected_languages, "nl-NL,nl,en-US,en");
+  });
+
+  it("leaves the profile's languages alone when the launcher has none", () => {
+    killedProfile();
+    const file = join(profile, "Default", "Preferences");
+    const before = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...before, intl: { accept_languages: "de-DE,de" } }));
+    prepareWith({ BROWSER_LANGUAGES: "" });
+    assert.equal(JSON.parse(readFileSync(file, "utf8")).intl.accept_languages, "de-DE,de");
   });
 
   it("makes a profile that does not exist yet", () => {

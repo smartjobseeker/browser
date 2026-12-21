@@ -19,11 +19,34 @@
 #                        "Who runs Chrome" below)
 #   CHROME_SANDBOX     — "auto" (default) or "off"
 #
+# Read from the environment (optional):
+#   TZ                    — the time zone Chrome reports (default: UTC)
+#   SJS_BROWSER_LANGUAGES — the languages it reports, as Accept-Language orders
+#                           them: "nl-NL,nl,en-US,en" (default: Chrome's en-US)
+#
 # Exports after sourcing:
 #   CHROME_PID, VNC_PID, XVFB_PID, SOCAT_PID
 # =============================================================================
 
 INTERNAL_CDP_PORT=$((CDP_PORT + 1))
+
+# --- Where the browser says it is ---
+# A browser in someone's home reports their time zone and their languages. One
+# in a container reports UTC and en-US, and next to a home address that is one
+# of the mismatches a site's fingerprint check looks for. Chrome takes the time
+# zone from TZ, which it inherits. The languages (navigator.languages and the
+# Accept-Language header) come from LANGUAGE only when Chrome makes a profile:
+# after that it keeps what it chose in the profile's preferences, so
+# setup_preferences sets them there too, for the profiles that exist already.
+BROWSER_LANGUAGES="${SJS_BROWSER_LANGUAGES:-}"
+BROWSER_LANGUAGES="${BROWSER_LANGUAGES// /}"
+LANG_TAG='[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*'
+if [ -n "$BROWSER_LANGUAGES" ] && ! [[ $BROWSER_LANGUAGES =~ ^$LANG_TAG(,$LANG_TAG)*$ ]]; then
+  echo "[Chrome] SJS_BROWSER_LANGUAGES is not a list like nl-NL,nl,en-US,en; Chrome keeps its own"
+  BROWSER_LANGUAGES=""
+fi
+# Exported for setup_preferences, which may run in a shell of Chrome's user.
+export BROWSER_LANGUAGES
 
 # --- Chrome preferences setup ---
 setup_preferences() {
@@ -37,13 +60,16 @@ setup_preferences() {
     prefs=$(cat "$prefs_file" 2>/dev/null || echo "{}")
   fi
 
-  prefs=$(echo "$prefs" | jq '
+  prefs=$(echo "$prefs" | jq --arg languages "${BROWSER_LANGUAGES:-}" '
     .credentials_enable_service = false |
     .profile.password_manager_enabled = false |
     .profile.exit_type = "Normal" |
     .profile.exited_cleanly = true |
     .session.restore_on_startup = 1 |
-    .browser.show_home_button = false
+    .browser.show_home_button = false |
+    if $languages != "" then
+      .intl.accept_languages = $languages | .intl.selected_languages = $languages
+    else . end
   ')
 
   echo "$prefs" > "$prefs_file"
@@ -342,10 +368,17 @@ CHROME_ARGS=(
   --disable-sync
   --disable-translate
   --disable-dev-shm-usage
-  # Disable GPU — running on Xvfb, no real GPU available.
-  # Without this, Chrome's software GL renderer burns ~100% CPU idle.
-  --disable-gpu
-  --disable-software-rasterizer
+  # WebGL drawn on the CPU (SwiftShader), as a page sees on a machine without
+  # a usable GPU. With no WebGL at all (--disable-gpu, as this was) a browser
+  # looks like a server to a site's fingerprint check: Amazon's sign-in
+  # blocked one for it. Pages themselves are still composited without GL,
+  # which is what kept Chrome's software GL from burning a core when idle, so
+  # it costs CPU only while a page draws with WebGL. Measured in a container
+  # on 4 cores: idle and a news site the same as before (0.6% and 1.7%), a
+  # WebGL animation 15%.
+  --use-angle=swiftshader
+  --enable-unsafe-swiftshader
+  --disable-gpu-compositing
   # Prevent timer/renderer throttling that causes CDP WebSocket hangs
   --disable-background-timer-throttling
   --disable-renderer-backgrounding
@@ -382,6 +415,17 @@ if [ -n "$SJS_PROXY_URL" ]; then
   CHROME_ARGS=(--proxy-server="$SJS_PROXY_URL" "${CHROME_ARGS[@]}")
   echo "[Chrome] Using proxy: $SJS_PROXY_URL"
 fi
+
+# Chrome's environment: the container's, without the keys that are for the
+# runtime. A page that got out of Chrome (more so where it runs without its
+# sandbox) could otherwise read the device key from its own environment.
+CHROME_ENV=(env -u SJS_API_TOKEN -u SJS_ENROL_TOKEN -u SJS_VNC_PASSWORD)
+if [ -n "$BROWSER_LANGUAGES" ]; then
+  BROWSER_LANGUAGE_LIST="${BROWSER_LANGUAGES//-/_}"
+  CHROME_ENV+=(LANGUAGE="${BROWSER_LANGUAGE_LIST//,/:}")
+  echo "[Chrome] Languages: $BROWSER_LANGUAGES"
+fi
+echo "[Chrome] Time zone: ${TZ:-UTC}"
 
 # 4. Launch Chrome under a supervisor that respawns it if it exits, and also
 # relaunches it on a different user-data dir when the runtime requests a
@@ -437,7 +481,7 @@ fi
     #
     # Matches specific known-benign patterns, never a blanket stderr drop, so a
     # real Chrome error still reaches the log.
-    "${RUN_AS[@]}" google-chrome-stable "${RUN_SANDBOX[@]}" "${CHROME_ARGS[@]}" --user-data-dir="$UDD" about:blank \
+    "${RUN_AS[@]}" "${CHROME_ENV[@]}" google-chrome-stable "${RUN_SANDBOX[@]}" "${CHROME_ARGS[@]}" --user-data-dir="$UDD" about:blank \
       2> >(grep --line-buffered -vE 'dbus/(bus|object_proxy)\.cc|PHONE_REGISTRATION_ERROR|UPower/devices' >&2) &
     CHROME_CHILD=$!
     # Respawn onto a new profile dir as soon as the runtime requests one.

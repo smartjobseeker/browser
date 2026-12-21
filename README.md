@@ -163,6 +163,26 @@ or run it with a seccomp profile that permits user namespaces. Without either
 the image works as before, with the sandbox off. `SJS_CHROME_SANDBOX=off`
 keeps it off even where it would work.
 
+### Where the browser says it is
+
+A job site's bot check compares what the browser reports about itself with
+the connection it comes from. A browser that reports what a server does, on a
+home address, stands out, so this one reports what a browser in your home
+would:
+
+- **WebGL**, drawn on the CPU (SwiftShader) as on a computer without a usable
+  graphics card. Pages are still put together without it, so it costs CPU
+  only while a page draws with WebGL, as some bot checks do for a moment.
+- **Your time zone**, from `TZ` (default UTC), as in `TZ: "Europe/Amsterdam"`.
+- **Your languages**, for the pages' `navigator.languages` and the
+  `Accept-Language` header, from `SJS_BROWSER_LANGUAGES` in the order you
+  prefer them, as in `SJS_BROWSER_LANGUAGES: "nl-NL,nl,en-US,en"` (default:
+  Chrome's own, `en-US`). It is set in the profiles you already have too.
+
+The device key is the runtime's alone: Chrome is started without
+`SJS_API_TOKEN`, `SJS_ENROL_TOKEN` and `SJS_VNC_PASSWORD` in its
+environment, so a page that got out of Chrome would not find them there.
+
 ### Which version is running, and rolling back
 
 The container logs its app-code version on startup:
