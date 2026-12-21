@@ -128,8 +128,8 @@ RUN MINISIGN_ARCH=$(case "$TARGETARCH" in amd64) echo x86_64;; arm64) echo aarch
 #
 # amd64 only: Google ships no arm64 Chrome for Linux. The guard makes that
 # explicit instead of surfacing as "Unable to locate package" four layers on.
-ARG CHROME_VERSION=158.0.8127.107-1
-ARG CHROME_SHA256=fad824640cf22c30d0107952e4fa725da307e249e3401ffce67106e9229d6c78
+ARG CHROME_VERSION=159.0.8154.112-1
+ARG CHROME_SHA256=41145cd1d7b45a1e6138cb5dd57af3ceadd500693c011638c9befc8be8cede84
 RUN set -eu \
     && case "$TARGETARCH" in \
          amd64) ;; \
