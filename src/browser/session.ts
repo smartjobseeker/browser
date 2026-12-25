@@ -3,24 +3,13 @@
  */
 import WebSocket from "ws";
 import http from "http";
-import fs from "fs";
 import { createCdpBridge } from "../cdp-bridge.js";
 import { stopVncRelay } from "../vnc-relay.js";
 import { state } from "./state.js";
 import { log, send } from "./log.js";
+import { assertChromeProfile, ensureChromeProfile } from "./chrome-profile.js";
 import { fetchCdpVersion } from "./cdp.js";
 import { ensureDeviceRules, deviceRules, deviceRulesUrl } from "./rules-in-browser.js";
-
-// Per-credential Chrome profiles. Chrome's user-data dir is owned by the
-// supervisor loop in chrome-common.sh, not by this runtime. We request a
-// profile switch by writing the desired dir to DESIRED_PROFILE_FILE; the
-// supervisor restarts Chrome on it and echoes the live dir into
-// CURRENT_PROFILE_FILE. Keeps each platform account's cookies / remember-me
-// state isolated instead of sharing one profile across accounts (which made
-// accounts stomp each other's session and triggered "new device" emails).
-const SESSION_BASE_DIR = "/data/sessions/chrome-user-data";
-const DESIRED_PROFILE_FILE = "/data/sessions/.desired-profile-dir";
-const CURRENT_PROFILE_FILE = "/data/sessions/.current-profile-dir";
 
 /**
  * Serializes lifecycle operations (startSession / stopSession / releaseCdp)
@@ -43,53 +32,6 @@ export function enqueueLifecycle(label: string, fn: () => Promise<void>): void {
   lifecycleQueue = lifecycleQueue.then(fn).catch((err) => {
     log(`lifecycle error in ${label}: ${err instanceof Error ? err.message : String(err)}`);
   });
-}
-
-function profileDirFor(profileId?: number): string {
-  return typeof profileId === "number"
-    ? `/data/sessions/chrome-profiles/profile-${profileId}`
-    : SESSION_BASE_DIR;
-}
-
-/**
- * Ensure Chrome is running on this credential's user-data dir before we bridge
- * to it. Chrome's lifecycle lives in chrome-common.sh's supervisor, so we
- * request a switch by writing the desired dir and wait for the supervisor to
- * relaunch onto it (it echoes the live dir into CURRENT_PROFILE_FILE). Waiting
- * for that confirmation is what stops us attaching to the previous account's
- * still-open CDP session during the swap.
- */
-async function ensureChromeProfile(profileId?: number): Promise<void> {
-  // The supervisor (chrome-common.sh) writes CURRENT_PROFILE_FILE at boot only
-  // on images that support per-credential profile switching. If it's absent
-  // we're on an older image that pins one user-data dir — skip the switch (and
-  // its wait) instead of blocking 30s for a supervisor that never answers.
-  // This keeps the auto-updated runtime tarball safe to land before the image
-  // is re-pulled.
-  if (!fs.existsSync(CURRENT_PROFILE_FILE)) return;
-
-  const target = profileDirFor(profileId);
-
-  const readCurrent = (): string => {
-    try {
-      return fs.readFileSync(CURRENT_PROFILE_FILE, "utf8").trim();
-    } catch {
-      return "";
-    }
-  };
-
-  if (readCurrent() === target) return; // already on the right profile
-
-  log(`Switching Chrome profile dir -> ${target}`);
-  fs.mkdirSync("/data/sessions", { recursive: true });
-  fs.writeFileSync(DESIRED_PROFILE_FILE, target);
-
-  const deadline = Date.now() + 30_000;
-  while (Date.now() < deadline) {
-    if (readCurrent() === target) return;
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  log(`WARNING: Chrome did not confirm profile switch to ${target} in time — proceeding anyway`);
 }
 
 export async function handleStartSession(_config: {
@@ -116,6 +58,8 @@ export async function handleStartSession(_config: {
     // Chrome is already running in the container — just connect to it
     log("Connecting to Chrome CDP...");
     const info = await fetchCdpVersion();
+    // A switch that was still under way may have replaced Chrome since.
+    assertChromeProfile(_config.profileId);
     state.cdpWsUrl = info.webSocketDebuggerUrl as string;
     state.versionInfo = info;
 
