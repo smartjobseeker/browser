@@ -7,7 +7,12 @@ import { createCdpBridge } from "../cdp-bridge.js";
 import { stopVncRelay } from "../vnc-relay.js";
 import { state } from "./state.js";
 import { log, send } from "./log.js";
-import { assertChromeProfile, ensureChromeProfile, type ChromeProfile } from "./chrome-profile.js";
+import {
+  assertChromeProfile,
+  ensureChromeProfile,
+  isOnProfile,
+  type ChromeProfile,
+} from "./chrome-profile.js";
 import { clipboardFor } from "./clipboard.js";
 import { fetchCdpVersion } from "./cdp.js";
 import { ensureDeviceRules, deviceRules, deviceRulesUrl } from "./rules-in-browser.js";
@@ -54,6 +59,8 @@ export async function handleStartSession(_config: {
 
     // Put Chrome on this credential's own profile dir before connecting, so
     // accounts don't share one cookie jar.
+    // The server cuts the live view as well; this does not wait for it.
+    if (!isOnProfile(_config.profileId)) stopVncRelay();
     await ensureChromeProfile(_config.profileId);
     await clipboardFor(_config.profileId);
 

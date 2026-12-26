@@ -27,24 +27,32 @@ export function startVncRelay(send: (msg: ClientMessage) => void): void {
 
   log(`Connecting to VNC at ${VNC_HOST}:${VNC_PORT}...`);
 
-  vncSocket = net.createConnection({ host: VNC_HOST, port: VNC_PORT });
+  const socket = net.createConnection({ host: VNC_HOST, port: VNC_PORT });
+  vncSocket = socket;
+  // A socket that was replaced or stopped still sends events for a moment. They
+  // are not about the relay any more: its late "close" used to clear the socket
+  // that came after it, which nothing could stop from then on.
+  const isCurrent = () => vncSocket === socket;
 
-  vncSocket.on("connect", () => {
+  socket.on("connect", () => {
+    if (!isCurrent()) return;
     log("Connected to VNC server");
     send({ type: "vncReady" });
   });
 
-  vncSocket.on("data", (chunk: Buffer) => {
-    send({ type: "vncData", data: chunk.toString("base64") });
+  socket.on("data", (chunk: Buffer) => {
+    if (isCurrent()) send({ type: "vncData", data: chunk.toString("base64") });
   });
 
-  vncSocket.on("error", (err) => {
+  socket.on("error", (err) => {
+    if (!isCurrent()) return;
     log(`VNC connection error: ${err.message}`);
     send({ type: "vncError", error: err.message });
     vncSocket = null;
   });
 
-  vncSocket.on("close", () => {
+  socket.on("close", () => {
+    if (!isCurrent()) return;
     log("VNC connection closed");
     vncSocket = null;
   });

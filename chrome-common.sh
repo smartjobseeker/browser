@@ -151,7 +151,9 @@ own_ipv6_ranges() {
   local address length scope
   while read -r address _ length scope _; do
     [ "$scope" = "00" ] || continue # 00 is global; the others are listed below
-    printf ', "%s/%d"' "$(sed 's/..../&:/g; s/:$//' <<< "$address")" "0x$length"
+    # An address handed out one by one says /128; the house's range is a /64.
+    length=$((0x$length < 64 ? 0x$length : 64))
+    printf ', "%s/%d"' "$(sed 's/..../&:/g; s/:$//' <<< "$address")" "$length"
   done 2>/dev/null < "${IF_INET6:-/proc/net/if_inet6}"
 }
 
@@ -463,8 +465,9 @@ if [ -n "$SJS_PROXY_URL" ]; then
 elif [ "${BLOCK_HOME_NETWORK:-}" = "1" ]; then
   # Not with a proxy: every request goes there then, and none into the house.
   CHROME_ARGS+=(--proxy-pac-url="data:application/x-ns-proxy-autoconfig;base64,$(home_network_pac | base64 -w0)")
-  # Chrome never asks the script about these two ranges, so they are taken away here.
-  CHROME_ARGS+=(--host-resolver-rules="MAP 127.* ~NOTFOUND, MAP 169.254.* ~NOTFOUND")
+  # Chrome never asks the script about these two ranges, so they are taken away
+  # here, also as "::ffff:" addresses.
+  CHROME_ARGS+=(--host-resolver-rules="MAP 127.* ~NOTFOUND, MAP 169.254.* ~NOTFOUND, MAP *::ffff:7f* ~NOTFOUND, MAP *::ffff:a9fe:* ~NOTFOUND")
   echo "[Chrome] Pages on the home network are blocked"
 fi
 

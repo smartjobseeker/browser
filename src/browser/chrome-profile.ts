@@ -92,6 +92,14 @@ export async function ensureChromeProfile(
   );
 }
 
+/** Whether Chrome is on this profile already, or on an image with only one. */
+export function isOnProfile(
+  profile?: ChromeProfile,
+  { dir = SESSIONS_DIR }: { dir?: string } = {},
+): boolean {
+  return !canSwitch(dir) || read(currentFile(dir)) === profileDirFor(profile);
+}
+
 /**
  * Throw when Chrome is on another profile than this credential's. The
  * supervisor names the profile before it launches Chrome on it, so asked after
@@ -101,8 +109,7 @@ export function assertChromeProfile(
   profile?: ChromeProfile,
   { dir = SESSIONS_DIR }: { dir?: string } = {},
 ): void {
-  if (!canSwitch(dir)) return;
-  if (read(currentFile(dir)) !== profileDirFor(profile)) {
+  if (!isOnProfile(profile, { dir })) {
     throw new Error("Chrome is on another account's profile, so the session was not started");
   }
 }

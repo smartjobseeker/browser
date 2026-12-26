@@ -23,6 +23,7 @@ const ifInet6 = path.join(mkdtempSync(path.join(tmpdir(), "sjs-home-")), "if_ine
 
 /** A device with a public IPv6 address, as the kernel lists it, and its own link-local and loopback. */
 const IF_INET6 = `20010db800010002021132fffe123456 02 40 00 80     eth0
+20010db8000500060000000000000009 02 80 00 80     eth0
 fe80000000000000021132fffe123456 02 40 20 80     eth0
 00000000000000000000000000000001 01 80 10 80       lo
 `;
@@ -77,6 +78,7 @@ describe("the home network", () => {
     ["router.example", "192.168.1.1"],
     ["both.example", "93.184.215.14;fd00::5"],
     ["nas.example", "2001:db8:1:2::7"],
+    ["nas.example", "2001:db8:5:6::7"],
     ["[64:ff9b::c0a8:101]", "64:ff9b::c0a8:101"],
   ]) {
     it(`is out of reach: ${host} at ${addresses}`, () => {
@@ -113,7 +115,7 @@ describe("the home network", () => {
     // The two ranges Chrome keeps from a proxy script.
     assert.match(
       common,
-      /--host-resolver-rules="MAP 127\.\* ~NOTFOUND, MAP 169\.254\.\* ~NOTFOUND"/,
+      /--host-resolver-rules="MAP 127\.\* ~NOTFOUND, MAP 169\.254\.\* ~NOTFOUND, /,
     );
     assert.match(common, /--proxy-pac-url="data:[^"]*\$\(home_network_pac \| base64 -w0\)"/);
   });

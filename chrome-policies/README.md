@@ -90,7 +90,8 @@ house's IPv6 range, and Docker gives it no IPv6 by default.
 
 What is left: the script looks a name up, and Chrome looks it up again for the
 request. Someone who runs a domain of their own can have it answer with a public
-address first and one in your house next. If you share with people you would not
+address first and one in your house next. And a router may show its own page on
+your public address, which the container has no way of knowing. If you share with people you would not
 let on your Wi-Fi, block the container from your network in your firewall as
 well.
 
