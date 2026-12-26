@@ -95,9 +95,16 @@ UDP, STUN), over WebTransport, and with a domain that answered with a public
 address and the server's in turn. The server saw none of it, and public sites
 loaded.
 
-What is left: a router may show its own page on your public address, which the
-container has no way of knowing. A container on Docker's own network does not see
-the house's public IPv6 range either; Docker gives it no IPv6 by default.
+A router may show its own page on your public address too, when it is asked from
+inside. The container can't know that address, so the server says where the device
+connects from (`seenFrom` in `authOk`), the client writes it down
+(`src/browser/home-address.ts`) and the proxy refuses it: that IPv4 address, or the
+/56 around an IPv6 one.
+
+What is left: a device that only ever reaches the server over IPv6 does not learn
+its IPv4 address, and one that reaches a server in the same house learns neither.
+A container on Docker's own network does not see the house's public IPv6 range;
+Docker gives it no IPv6 by default.
 
 ## The other accounts' profiles
 

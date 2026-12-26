@@ -132,6 +132,7 @@ describe("the proxy", () => {
   let names: Record<string, string[][]>;
   let opened: { addresses: string[]; port: number }[];
   let interfaces: Interfaces;
+  let own: string[];
   const clients: Socket[] = [];
   const port = (server: Server) => (server.address() as AddressInfo).port;
 
@@ -148,6 +149,7 @@ describe("the proxy", () => {
   beforeEach(async () => {
     opened = [];
     interfaces = INTERFACES;
+    own = [];
     names = { "site.example": [["93.184.215.14"]] };
     proxy = homeProxy({
       // Each lookup takes the next answer, so a second one would be seen.
@@ -157,6 +159,7 @@ describe("the proxy", () => {
         return answers.length > 1 ? answers.shift()! : answers[0];
       },
       interfaces: () => interfaces,
+      own: () => own,
       open: (addresses, at) => {
         opened.push({ addresses, port: at });
         return connect({ port: port(site), host: "127.0.0.1", allowHalfOpen: true });
@@ -249,6 +252,13 @@ describe("the proxy", () => {
     assert.equal(await ask("house.example"), 0);
     interfaces = { eth0: [{ address: "2001:db8:9:9::2", cidr: "2001:db8:9:9::2/64" }] };
     assert.equal(await ask("house.example"), 2);
+  });
+
+  it("says no to the house's own address, from when it is known", async () => {
+    names["router.example"] = [["203.0.114.9"]];
+    assert.equal(await ask("router.example"), 0);
+    own = ["203.0.114.9"];
+    assert.equal(await ask("router.example"), 2);
   });
 
   it("says no to an unknown name, a name without an address and another command", async () => {

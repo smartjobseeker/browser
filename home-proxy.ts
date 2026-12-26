@@ -21,6 +21,7 @@
  */
 
 import { lookup } from "node:dns/promises";
+import { readFileSync } from "node:fs";
 import { BlockList, connect, createServer, isIP, type Server, type Socket } from "node:net";
 import { networkInterfaces } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -63,9 +64,11 @@ export type HomeNetwork = Record<Family, BlockList>;
 /**
  * Everything that is not the internet. The interfaces are part of it: with
  * IPv6 the machines in a house have public addresses, in the range this one is
- * in, and some networks hand out public IPv4 addresses.
+ * in, and some networks hand out public IPv4 addresses. `own` is where the house
+ * is on the internet: a router may show its own page there to whoever asks from
+ * inside.
  */
-export function homeNetwork(interfaces: Interfaces): HomeNetwork {
+export function homeNetwork(interfaces: Interfaces, own: string[] = []): HomeNetwork {
   const home = { ipv4: new BlockList(), ipv6: new BlockList() };
   for (const range of HOME_IPV4) {
     const [net, bits] = range.split("/");
@@ -81,12 +84,21 @@ export function homeNetwork(interfaces: Interfaces): HomeNetwork {
     // In a range above already, such as the loopback address.
     if (leadsHome([address], home)) continue;
     const family = familyOf(address);
-    const own = Number(cidr?.split("/")[1] ?? (family === "ipv6" ? 128 : 32));
+    const said = Number(cidr?.split("/")[1] ?? (family === "ipv6" ? 128 : 32));
     // An IPv6 address handed out one by one says /128; the house's range is a
     // /64. And a VPN's interface may claim half the internet: not the house.
-    const bits = family === "ipv6" ? Math.min(own, 64) : own;
+    const bits = family === "ipv6" ? Math.min(said, 64) : said;
     if (bits >= (family === "ipv6" ? 32 : 16)) home[family].addSubnet(address, bits, family);
     else home[family].addAddress(address, family);
+  }
+  for (const address of own) {
+    if (familyOf(address) === "ipv6") {
+      // The range a house usually gets, for the router's address is another one in it.
+      home.ipv6.addSubnet(address, 56, "ipv6");
+    } else {
+      home.ipv4.addAddress(address, "ipv4");
+      home.ipv6.addAddress(`64:ff9b::${address}`, "ipv6");
+    }
   }
   return home;
 }
@@ -101,10 +113,29 @@ export function leadsHome(addresses: string[], home: HomeNetwork): boolean {
   });
 }
 
+/**
+ * Where the house is on the internet, as the runtime wrote it down
+ * (src/browser/home-address.ts). Nothing until the server has said it. A file
+ * that is there and can't be read throws, and then nothing loads.
+ */
+export function publicAddresses(file: string | undefined): string[] {
+  if (!file) return [];
+  try {
+    return readFileSync(file, "utf8")
+      .split("\n")
+      .filter((address) => isIP(address));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
+  }
+}
+
 export interface HomeProxyDeps {
   /** Every address of a name. */
   resolve(host: string): Promise<string[]>;
   interfaces(): Interfaces;
+  /** Where the house is on the internet. */
+  own(): string[];
   /** Connect to the first of these that answers. */
   open(addresses: string[], port: number): Socket;
 }
@@ -228,7 +259,8 @@ async function serve(client: Socket, deps: HomeProxyDeps): Promise<void> {
   }
   if (addresses.length === 0) return refuse(REPLY.unreachable);
   // Asked for every connection: an address may have been handed out since.
-  if (leadsHome(addresses, homeNetwork(deps.interfaces()))) return refuse(REPLY.refused);
+  if (leadsHome(addresses, homeNetwork(deps.interfaces(), deps.own())))
+    return refuse(REPLY.refused);
   if (client.destroyed) return;
 
   const site = deps.open(addresses, request.port);
@@ -256,6 +288,7 @@ export function homeProxy(deps: Partial<HomeProxyDeps> = {}): Server {
   const all: HomeProxyDeps = {
     resolve: resolver(),
     interfaces: networkInterfaces,
+    own: () => [],
     open,
     ...deps,
   };
@@ -268,7 +301,7 @@ export function homeProxy(deps: Partial<HomeProxyDeps> = {}): Server {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.argv[2]);
-  const server = homeProxy();
+  const server = homeProxy({ own: () => publicAddresses(process.argv[3]) });
   server.on("error", (err) => {
     console.error(`[Home network] The proxy could not start: ${err.message}`);
     process.exit(1);

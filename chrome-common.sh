@@ -29,6 +29,7 @@
 # Exports after sourcing:
 #   CHROME_PID, VNC_PID, XVFB_PID, SOCAT_PID
 #   SJS_BROWSER_KEEPS_APART — "1" when the browser can be given to others too
+#   SJS_HOME_ADDRESS_FILE — where the runtime writes the house's public address
 # =============================================================================
 
 INTERNAL_CDP_PORT=$((CDP_PORT + 1))
@@ -148,13 +149,20 @@ resolve_desired_profile_dir() {
 # as Chrome's user, whose processes are all ended before each launch.
 HOME_PROXY="${HOME_PROXY:-/sjs-browser/home-proxy.ts}"
 HOME_PROXY_PORT=$((CDP_PORT + 2))
+# Where the house is on the internet, which the server tells the runtime. The
+# runtime writes it and the proxy reads it, in a directory Chrome can't write to.
+SJS_HOME_ADDRESS_FILE=""
 
 start_home_proxy() {
+  local dir
+  if dir="$(mktemp -d)" && chmod 755 "$dir"; then
+    export SJS_HOME_ADDRESS_FILE="$dir/address"
+  fi
   local as=(setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs)
   "${as[@]}" true 2> /dev/null || as=()
   (
     while true; do
-      "${as[@]}" env -i PATH="$PATH" node "$HOME_PROXY" "$HOME_PROXY_PORT" || true
+      "${as[@]}" env -i PATH="$PATH" node "$HOME_PROXY" "$HOME_PROXY_PORT" "$SJS_HOME_ADDRESS_FILE" || true
       echo "[Home network] The proxy stopped; pages load again once it is back"
       sleep 1
     done

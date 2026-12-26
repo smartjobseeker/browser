@@ -13,6 +13,7 @@ import { startVncRelay, handleVncData, stopVncRelay } from "./vnc-relay.js";
 import type { ServerMessage } from "./protocol.js";
 import { TunnelConnection } from "./tunnel-connection.js";
 import { canSwitch } from "./browser/chrome-profile.js";
+import { keepHomeAddress } from "./browser/home-address.js";
 import { state } from "./browser/state.js";
 import { logTrace, log, withStep, send } from "./browser/log.js";
 import { withInputGate, withDeviceRules } from "./browser/rules-in-browser.js";
@@ -310,6 +311,8 @@ export function connect(config: TunnelConfig): void {
       log,
       onStatusChange: (s) => log(`Status: ${s}`),
       onAuthOk: (msg) => {
+        // First: everything that opens a page comes after this message.
+        keepHomeAddress(msg.seenFrom);
         state.cloudLogsEnabled = true;
         log(`  Profile ID: ${msg.profileId}`);
       },

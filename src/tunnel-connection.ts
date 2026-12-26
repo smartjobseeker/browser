@@ -37,6 +37,8 @@ export interface AuthOkMessage {
   type: "authOk";
   userId?: string;
   profileId?: string;
+  /** See `TunnelAuthOk` in protocol.ts. */
+  seenFrom?: string;
 }
 
 export interface DisconnectInfo {

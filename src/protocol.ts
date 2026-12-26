@@ -82,6 +82,8 @@ export interface TunnelAuthOk {
   /** The owning user's ID. A device is registered against its user (not
    *  a profile) so all the user's profiles see the same connection. */
   userId: string;
+  /** The address this device connected from: its house's, on the internet. */
+  seenFrom?: string;
 }
 
 export interface TunnelAuthFail {
