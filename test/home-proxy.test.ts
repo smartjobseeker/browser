@@ -181,7 +181,7 @@ describe("the proxy", () => {
     const socket = connect({ port: port(proxy), host: "127.0.0.1", allowHalfOpen: true });
     clients.push(socket);
     let all = Buffer.alloc(0);
-    socket.on("data", (chunk) => (all = Buffer.concat([all, chunk])));
+    socket.on("data", (chunk) => (all = Buffer.concat([all, chunk as Buffer])));
     socket.on("error", () => {});
     const closed = once(socket, "end");
     return {
