@@ -103,6 +103,7 @@ connects from (`seenFrom` in `authOk`), the client writes it down
 
 What is left: a device that only ever reaches the server over IPv6 does not learn
 its IPv4 address, and one that reaches a server in the same house learns neither.
+A router whose own IPv6 address is outside the device's /56 is not covered.
 A container on Docker's own network does not see the house's public IPv6 range;
 Docker gives it no IPv6 by default.
 

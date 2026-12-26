@@ -164,15 +164,17 @@ describe("whose browser it is", () => {
     const part = /^HOME_NETWORK_CLOSED=0\n[\s\S]*?^fi\n[\s\S]*?^fi$/m.exec(common);
     assert.ok(part);
     return run(
-      `start_home_proxy() { :; }; profiles_can_be_locked() { return \${LOCK:-0}; }; CHROME_ARGS=()
+      `start_home_proxy() { SJS_HOME_ADDRESS_FILE="$ADDRESS_FILE"; }; profiles_can_be_locked() { return \${LOCK:-0}; }; CHROME_ARGS=()
       ${part[0]}\necho "$SJS_BROWSER_KEEPS_APART" >> "$CHOWNED"`,
-      { SJS_PROXY_URL: "", BLOCK_HOME_NETWORK: "", ...env },
+      { SJS_PROXY_URL: "", BLOCK_HOME_NETWORK: "", ADDRESS_FILE: "/tmp/x/address", ...env },
     ).chowned.trim();
   };
 
   it("is others' too only behind this image's own proxy, with profiles that close", () => {
     assert.equal(decide({ BLOCK_HOME_NETWORK: "1" }), "1");
     assert.equal(decide({ BLOCK_HOME_NETWORK: "1", LOCK: "1" }), "0");
+    // The house's own address can't be kept, so nothing refuses it.
+    assert.equal(decide({ BLOCK_HOME_NETWORK: "1", ADDRESS_FILE: "" }), "0");
     assert.equal(decide({}), "0");
   });
 

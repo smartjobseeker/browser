@@ -157,6 +157,8 @@ start_home_proxy() {
   local dir
   if dir="$(mktemp -d)" && chmod 755 "$dir"; then
     export SJS_HOME_ADDRESS_FILE="$dir/address"
+  else
+    echo "[Home network] No place to keep the house's own address, so a router's page there stays open. Only this device's owner can open its browser."
   fi
   local as=(setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs)
   "${as[@]}" true 2> /dev/null || as=()
@@ -514,7 +516,7 @@ if [ -n "$SJS_PROXY_URL" ]; then
 elif [ "${BLOCK_HOME_NETWORK:-}" = "1" ]; then
   start_home_proxy
   CHROME_ARGS+=(--proxy-server="socks5://127.0.0.1:$HOME_PROXY_PORT" --proxy-bypass-list="<-loopback>")
-  HOME_NETWORK_CLOSED=1
+  if [ -n "$SJS_HOME_ADDRESS_FILE" ]; then HOME_NETWORK_CLOSED=1; fi
 fi
 
 # For the runtime, which tells the server: may someone else than the owner be
