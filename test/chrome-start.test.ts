@@ -99,8 +99,27 @@ describe("the other accounts' profiles", () => {
   it("are closed before each launch, after everything of the user's has ended", () => {
     assert.match(
       common,
-      /pkill -KILL -u "\$CHROME_RUN_AS".*\n\s+clear_leftovers\n\s+lock_other_profiles "\$UDD"\n\s+case "\$\(profile_state "\$UDD"\)" in/,
+      /if ! end_chromes_processes; then\n[^\n]*\n\s+sleep 10\n\s+continue\n\s+fi\n\s+clear_leftovers\n\s+lock_other_profiles "\$UDD"\n\s+case "\$\(profile_state "\$UDD"\)" in/,
     );
+  });
+});
+
+describe("what the last person left running", () => {
+  const end = (pkill: string) =>
+    run(
+      `${pkill}\nsleep() { :; }\n${shellFunction("end_chromes_processes")}\nend_chromes_processes`,
+    );
+
+  it("is ended until there is nothing left", () => {
+    const { status, chowned } = end(
+      'n=0; pkill() { n=$((n + 1)); echo "try $n" >> "$CHOWNED"; [ $n -lt 4 ]; }',
+    );
+    assert.equal(status, 0);
+    assert.equal(chowned.trim().split("\n").length, 4);
+  });
+
+  it("keeps Chrome from starting when it does not end", () => {
+    assert.equal(end("pkill() { :; }").status, 1);
   });
 });
 
@@ -136,6 +155,31 @@ describe("the way out", () => {
     assert.match(common, /--proxy-server="\$SJS_PROXY_URL" --proxy-bypass-list="<-loopback>"/);
     assert.match(file("../Dockerfile"), /^COPY home-proxy\.ts \/sjs-browser\/home-proxy\.ts$/m);
     assert.match(common, /HOME_PROXY="\$\{HOME_PROXY:-\/sjs-browser\/home-proxy\.ts\}"/);
+  });
+});
+
+describe("whose browser it is", () => {
+  /** The part of the script that decides, with the proxy and the lock stood in for. */
+  const decide = (env: Record<string, string>) => {
+    const part = /^HOME_NETWORK_CLOSED=0\n[\s\S]*?^fi\n[\s\S]*?^fi$/m.exec(common);
+    assert.ok(part);
+    return run(
+      `start_home_proxy() { :; }; profiles_can_be_locked() { return \${LOCK:-0}; }; CHROME_ARGS=()
+      ${part[0]}\necho "$SJS_BROWSER_KEEPS_APART" >> "$CHOWNED"`,
+      { SJS_PROXY_URL: "", BLOCK_HOME_NETWORK: "", ...env },
+    ).chowned.trim();
+  };
+
+  it("is others' too only behind this image's own proxy, with profiles that close", () => {
+    assert.equal(decide({ BLOCK_HOME_NETWORK: "1" }), "1");
+    assert.equal(decide({ BLOCK_HOME_NETWORK: "1", LOCK: "1" }), "0");
+    assert.equal(decide({}), "0");
+  });
+
+  it("is the owner's alone behind a proxy of their own, which may lead into the house", () => {
+    for (const proxy of ["http://proxy.example:3128", "direct://"]) {
+      assert.equal(decide({ BLOCK_HOME_NETWORK: "1", SJS_PROXY_URL: proxy }), "0");
+    }
   });
 });
 

@@ -45,7 +45,11 @@ gives them:
 
 The last two are in the image, which doesn't update itself. Until you pull a new
 one, only you can open the browser on your device; the imports of people you
-share it with do run.
+share it with do run. The same goes for a device with `SJS_PROXY_URL`: where your
+own proxy leads isn't known here.
+
+A VNC client of your own on your network (`SJS_VNC_PASSWORD`) shows the screen
+whoever's turn it is, so leave it off on a device you share.
 
 They do use your internet connection and your IP address, so share it with
 people you trust.

@@ -28,6 +28,8 @@ export interface TunnelAuthMessage {
 
 export interface TunnelSessionReady {
   type: "sessionReady";
+  /** Of the `startSession` this answers. */
+  requestId?: string;
   /** Chrome's /json/version response, forwarded so Playwright can connect */
   cdpVersion: {
     Browser: string;
@@ -38,6 +40,7 @@ export interface TunnelSessionReady {
 
 export interface TunnelSessionError {
   type: "sessionError";
+  requestId?: string;
   error: string;
 }
 
@@ -88,6 +91,8 @@ export interface TunnelAuthFail {
 
 export interface TunnelStartSession {
   type: "startSession";
+  /** Sent back with the answer: the server may have moved on to another import. */
+  requestId?: string;
   config: {
     startUrl?: string;
     headed?: boolean;

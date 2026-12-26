@@ -33,6 +33,7 @@ describe("managed Chrome policy", () => {
       "ExtensionInstallBlocklist",
       "MaxConnectionsPerProxy",
       "NewTabPageLocation",
+      "PrintingEnabled",
       "URLBlocklist",
     ]);
   });
@@ -57,6 +58,10 @@ describe("managed Chrome policy", () => {
 
   it("shuts the OS file dialogs the keyboard would open", () => {
     assert.equal(policy.AllowFileSelectionDialogs, false);
+  });
+
+  it("shuts printing: the system's print dialog browses the disk and writes to it", () => {
+    assert.equal(policy.PrintingEnabled, false);
   });
 
   it("blocks all downloads (3 = DOWNLOADS_AND_DANGEROUS_DOWNLOADS_DISALLOWED)", () => {

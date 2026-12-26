@@ -15,17 +15,18 @@ address bar, the menus, the keyboard shortcuts. Without a policy, a typed
 and the save/print/download controls reach the container's disk. This is
 pre-launch review item 3.15 (ops repo, `planning/PRE-LAUNCH-REVIEW.md`).
 
-| Key                                                                                       | What it shuts                                                                                                                                 |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `URLBlocklist`: `"file://*"`                                                              | No `file:` address loads, however it is typed: `file:`, `view-source:file:`, a directory, or a bare path the address bar rewrites to `file:`. |
-| `URLBlocklist`: `"127.0.0.1"`, `"localhost"`, `"[::1]"`, `"[::ffff:7f00:1]"`, `"0.0.0.0"` | No page loads from the container's own loopback addresses, on any port. That is where the browser's debugging port answers; see below.        |
-| `URLBlocklist`: `"devtools://*"`, `"chrome://*"`                                          | No developer tools and none of the browser's own pages (settings, flags, `chrome://inspect`), by keyboard, menu or address; see below.        |
-| `NewTabPageLocation: "about:blank"`                                                       | A new tab is one of the browser's own pages, so it opens an empty one instead of "This page is blocked".                                      |
-| `EnableMediaRouter: false`                                                                | No casting: the browser looks for screens in the house by itself, past the proxy.                                                             |
-| `MaxConnectionsPerProxy: 99`                                                              | Everything goes out through one proxy (below), and 32 connections, the default, is few for a page with many hosts.                            |
-| `AllowFileSelectionDialogs: false`                                                        | `Ctrl+O` / `Ctrl+S` / print-to-file open no OS file dialog, so the keyboard cannot pick a file to read or a place to write one.               |
-| `DownloadRestrictions: 3`                                                                 | The browser blocks all downloads, a second lock beside the device's own (`device-rules.ts`), for the keyboard's own path.                     |
-| `ExtensionInstallBlocklist: ["*"]`                                                        | No extension installs from the keyboard.                                                                                                      |
+| Key                                                                                       | What it shuts                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `URLBlocklist`: `"file://*"`                                                              | No `file:` address loads, however it is typed: `file:`, `view-source:file:`, a directory, or a bare path the address bar rewrites to `file:`.                      |
+| `URLBlocklist`: `"127.0.0.1"`, `"localhost"`, `"[::1]"`, `"[::ffff:7f00:1]"`, `"0.0.0.0"` | No page loads from the container's own loopback addresses, on any port. That is where the browser's debugging port answers; see below.                             |
+| `URLBlocklist`: `"devtools://*"`, `"chrome://*"`                                          | No developer tools and none of the browser's own pages (settings, flags, `chrome://inspect`), by keyboard, menu or address; see below.                             |
+| `NewTabPageLocation: "about:blank"`                                                       | A new tab is one of the browser's own pages, so it opens an empty one instead of "This page is blocked".                                                           |
+| `EnableMediaRouter: false`                                                                | No casting: the browser looks for screens in the house by itself, past the proxy.                                                                                  |
+| `MaxConnectionsPerProxy: 99`                                                              | Everything goes out through one proxy (below), and 32 connections, the default, is few for a page with many hosts.                                                 |
+| `AllowFileSelectionDialogs: false`                                                        | `Ctrl+O` / `Ctrl+S` / print-to-file open no OS file dialog, so the keyboard cannot pick a file to read or a place to write one.                                    |
+| `PrintingEnabled: false`                                                                  | `Ctrl+Shift+P` opens the system's print dialog, which the key above does not cover: "Print to File" listed every profile directory on the device and wrote a file. |
+| `DownloadRestrictions: 3`                                                                 | The browser blocks all downloads, a second lock beside the device's own (`device-rules.ts`), for the keyboard's own path.                                          |
+| `ExtensionInstallBlocklist: ["*"]`                                                        | No extension installs from the keyboard.                                                                                                                           |
 
 Tried on Chrome 149 and 158 in a throwaway container: with the policy every
 `file:` form ends on the browser's "This page is blocked" page (typed, and
@@ -80,7 +81,8 @@ name up once, refuses it when any of its addresses is private, loopback,
 link-local or in a range of the container's own network interfaces, and connects
 to the very address it checked. While it is not running nothing loads. It is a
 SOCKS5 proxy, so a site gets the browser's own bytes, as without one. With
-`SJS_PROXY_URL` set it is left out: every request then goes to that proxy.
+`SJS_PROXY_URL` set it is left out: every request then goes to that proxy, which may lead
+into the house, so the client does not report `keepsApart` (below).
 
 Before it there was a proxy script (PAC), which only told Chrome whether to
 connect. Chrome looked the name up again, so a domain could answer with a public

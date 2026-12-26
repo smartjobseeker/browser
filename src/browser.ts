@@ -94,7 +94,7 @@ function handleMessage(msg: ServerMessage): void {
       log(
         `  Config: headed=${msg.config.headed ?? true}, startUrl=${msg.config.startUrl || "(none)"}, profileId=${msg.config.profileId ?? "(none)"}`,
       );
-      enqueueLifecycle("startSession", () => handleStartSession(msg.config));
+      enqueueLifecycle("startSession", () => handleStartSession(msg.config, msg.requestId));
       break;
 
     case "stopSession":

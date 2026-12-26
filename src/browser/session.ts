@@ -40,12 +40,15 @@ export function enqueueLifecycle(label: string, fn: () => Promise<void>): void {
   });
 }
 
-export async function handleStartSession(_config: {
-  startUrl?: string;
-  headed?: boolean;
-  keepMinimized?: boolean;
-  profileId?: number;
-}): Promise<void> {
+export async function handleStartSession(
+  _config: {
+    startUrl?: string;
+    headed?: boolean;
+    keepMinimized?: boolean;
+    profileId?: number;
+  },
+  requestId?: string,
+): Promise<void> {
   try {
     log("Status: importing");
     state.lastCursorPos = null;
@@ -94,6 +97,7 @@ export async function handleStartSession(_config: {
     // Tell the server Chrome is ready
     send({
       type: "sessionReady",
+      requestId,
       cdpVersion: state.versionInfo as {
         Browser: string;
         webSocketDebuggerUrl: string;
@@ -106,7 +110,7 @@ export async function handleStartSession(_config: {
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     log(`ERROR: Failed to start session: ${error}`);
-    send({ type: "sessionError", error });
+    send({ type: "sessionError", requestId, error });
     log("Status: connected");
   }
 }

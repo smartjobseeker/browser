@@ -298,9 +298,20 @@ profiles_can_be_locked() {
 # What the last launch left outside its profile: temporary files, and whatever
 # Chrome keeps in its user's home. The next one may be another person's.
 clear_leftovers() {
-  find /tmp /dev/shm -xdev -mindepth 1 -user "$CHROME_RUN_AS" -delete 2> /dev/null
+  find /tmp /var/tmp /dev/shm /run/lock -xdev -mindepth 1 -user "$CHROME_RUN_AS" -delete 2> /dev/null
   find "$CHROME_HOME" -xdev -mindepth 1 -delete 2> /dev/null
   return 0
+}
+
+# End everything Chrome's user has running, and see it gone: one that starts
+# another while it is being ended would be missed by a single try.
+end_chromes_processes() {
+  local _
+  for _ in $(seq 50); do
+    pkill -KILL -u "$CHROME_RUN_AS" 2> /dev/null || return 0
+    sleep 0.1
+  done
+  return 1
 }
 
 # The per-launch preparation, run as whoever runs this launch. As the user it
@@ -487,10 +498,11 @@ fi
 # Chrome otherwise connects to by itself, whatever the proxy.
 HOME_NETWORK_CLOSED=0
 if [ -n "$SJS_PROXY_URL" ]; then
-  # Every request goes to that proxy, and none from here into the house.
+  # Every request goes to that proxy. What it reaches is not known here: it may
+  # be in the house itself. So the browser stays its owner's (below).
   CHROME_ARGS=(--proxy-server="$SJS_PROXY_URL" --proxy-bypass-list="<-loopback>" "${CHROME_ARGS[@]}")
-  HOME_NETWORK_CLOSED=1
   echo "[Chrome] Using proxy: $SJS_PROXY_URL"
+  echo "[Chrome] With a proxy of your own only this device's owner can open its browser: it may lead into the home network"
 elif [ "${BLOCK_HOME_NETWORK:-}" = "1" ]; then
   start_home_proxy
   CHROME_ARGS+=(--proxy-server="socks5://127.0.0.1:$HOME_PROXY_PORT" --proxy-bypass-list="<-loopback>")
@@ -537,7 +549,11 @@ echo "[Chrome] Time zone: ${TZ:-UTC}"
     if [ ${#CHROME_AS[@]} -gt 0 ]; then
       # Nothing of the user's outlives a launch: a process left behind by the
       # last browser must not be at work in a profile while it is prepared.
-      pkill -KILL -u "$CHROME_RUN_AS" 2> /dev/null || true
+      if ! end_chromes_processes; then
+        echo "[Chrome] ERROR: processes of $CHROME_RUN_AS do not end. Chrome is not started beside them."
+        sleep 10
+        continue
+      fi
       clear_leftovers
       lock_other_profiles "$UDD"
       case "$(profile_state "$UDD")" in
@@ -555,6 +571,11 @@ echo "[Chrome] Time zone: ${TZ:-UTC}"
       esac
     elif [ "$CHROME_IS_ROOT" = "1" ]; then
       mark_profile_root "$UDD"
+    elif [ -e "$UDD" ] && [ ! -w "$UDD" ]; then
+      # A start as root closed it, or made it.
+      echo "[Chrome] ERROR: $UDD is not writable for uid $(id -u), which this container runs as. Chrome is not started on it. The sign-ins in it are still there: run the container as root again, or on the host: chown -R $(id -u) that folder."
+      sleep 10
+      continue
     fi
     prepare_profile "$UDD" "${RUN_AS[@]}"
     echo "$UDD" > "$CURRENT_PROFILE_FILE"
