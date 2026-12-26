@@ -478,7 +478,10 @@ CHROME_ARGS=(
   --disable-renderer-backgrounding
   --disable-backgrounding-occluded-windows
   --disable-ipc-flooding-protection
-  --disable-features=CalculateNativeWinOcclusion
+  # WebUIOmniboxPopup: Chrome 159 draws the list under the address bar as a page
+  # of its own. Over CDP it looks like a tab, says it is closed and stays, and
+  # an import that closes the tabs it finds waited for it until it was stopped.
+  --disable-features=CalculateNativeWinOcclusion,WebUIOmniboxPopup
   # Window size
   --window-size="$VIEWPORT"
   "--window-position=0,0" # one flag, x,y
