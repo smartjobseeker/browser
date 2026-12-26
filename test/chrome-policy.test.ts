@@ -29,7 +29,10 @@ describe("managed Chrome policy", () => {
     assert.deepEqual(Object.keys(policy).sort(), [
       "AllowFileSelectionDialogs",
       "DownloadRestrictions",
+      "EnableMediaRouter",
       "ExtensionInstallBlocklist",
+      "MaxConnectionsPerProxy",
+      "NewTabPageLocation",
       "URLBlocklist",
     ]);
   });
@@ -42,6 +45,8 @@ describe("managed Chrome policy", () => {
     // behaviour failing, so the list is pinned here.
     assert.deepEqual(policy.URLBlocklist, [
       "file://*",
+      "chrome://*",
+      "devtools://*",
       "127.0.0.1",
       "localhost",
       "[::1]",
@@ -62,8 +67,21 @@ describe("managed Chrome policy", () => {
     assert.deepEqual(policy.ExtensionInstallBlocklist, ["*"]);
   });
 
-  it("does not disable the dev tools, which would disturb the CDP port the bridge uses", () => {
-    // Left reachable on purpose; see the README.
+  it("shuts the dev tools and Chrome's own pages by address, a new tab included", () => {
+    // From the dev tools' protocol monitor a page could be handed any file
+    // Chrome's user can read, and chrome://inspect connects by itself, past the
+    // proxy. A new tab is one of Chrome's own pages, so it opens an empty one.
+    assert.ok((policy.URLBlocklist as string[]).includes("devtools://*"));
+    assert.ok((policy.URLBlocklist as string[]).includes("chrome://*"));
+    assert.equal(policy.NewTabPageLocation, "about:blank");
+  });
+
+  it("does not cast to a screen in the house, and gives the one proxy enough connections", () => {
+    assert.equal(policy.EnableMediaRouter, false);
+    assert.equal(policy.MaxConnectionsPerProxy, 99);
+  });
+
+  it("does not switch the dev tools off as such, which would take the CDP port the bridge uses", () => {
     assert.ok(!("DeveloperToolsAvailability" in policy));
   });
 

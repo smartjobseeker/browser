@@ -19,6 +19,10 @@ pre-launch review item 3.15 (ops repo, `planning/PRE-LAUNCH-REVIEW.md`).
 | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `URLBlocklist`: `"file://*"`                                                              | No `file:` address loads, however it is typed: `file:`, `view-source:file:`, a directory, or a bare path the address bar rewrites to `file:`. |
 | `URLBlocklist`: `"127.0.0.1"`, `"localhost"`, `"[::1]"`, `"[::ffff:7f00:1]"`, `"0.0.0.0"` | No page loads from the container's own loopback addresses, on any port. That is where the browser's debugging port answers; see below.        |
+| `URLBlocklist`: `"devtools://*"`, `"chrome://*"`                                          | No developer tools and none of the browser's own pages (settings, flags, `chrome://inspect`), by keyboard, menu or address; see below.        |
+| `NewTabPageLocation: "about:blank"`                                                       | A new tab is one of the browser's own pages, so it opens an empty one instead of "This page is blocked".                                      |
+| `EnableMediaRouter: false`                                                                | No casting: the browser looks for screens in the house by itself, past the proxy.                                                             |
+| `MaxConnectionsPerProxy: 99`                                                              | Everything goes out through one proxy (below), and 32 connections, the default, is few for a page with many hosts.                            |
 | `AllowFileSelectionDialogs: false`                                                        | `Ctrl+O` / `Ctrl+S` / print-to-file open no OS file dialog, so the keyboard cannot pick a file to read or a place to write one.               |
 | `DownloadRestrictions: 3`                                                                 | The browser blocks all downloads, a second lock beside the device's own (`device-rules.ts`), for the keyboard's own path.                     |
 | `ExtensionInstallBlocklist: ["*"]`                                                        | No extension installs from the keyboard.                                                                                                      |
@@ -62,7 +66,7 @@ loopback name against the port.
 Nothing in an import needs a loopback page. If you serve something of your own
 on the container's loopback and want this browser to open it, it will not.
 
-## The home network, which this policy leaves to Chrome's proxy script
+## The home network, which this policy leaves to a proxy
 
 The container sits in your home network, and whoever steers the live view can
 type any address. On a device you share that is not only you, so no page may
@@ -70,38 +74,48 @@ reach your router or the other machines in the house. `URLBlocklist` cannot say
 that: it knows single addresses, not ranges, and it judges a name without
 looking up where it leads.
 
-So `chrome-common.sh` (`home_network_pac`) gives Chrome a proxy script, which it
-asks about every request, pictures and scripts in a page included. An address in
-a private, loopback or link-local range, or a name that leads to one, is sent to
-a port nothing listens on, and the page says there is no internet. Everything
-else goes out directly, as it did before. With `SJS_PROXY_URL` set the script is
-left out: every request then goes to that proxy and none into the house.
+So `home-proxy.ts` runs in the container, on its loopback, and Chrome is started
+with it as its only way out (`chrome-common.sh`, "The home network"). It looks a
+name up once, refuses it when any of its addresses is private, loopback,
+link-local or in a range of the container's own network interfaces, and connects
+to the very address it checked. While it is not running nothing loads. It is a
+SOCKS5 proxy, so a site gets the browser's own bytes, as without one. With
+`SJS_PROXY_URL` set it is left out: every request then goes to that proxy.
 
-Tried with the image's own Chrome and a web server beside it, by number, by
-name, as `::ffff:` and over IPv6, and as pictures in a public page: the server
-saw all of them without the script and none with it. One trap: a rule for
-`::ffff:0:0/96` matches every IPv4 address there is, public ones too.
+Before it there was a proxy script (PAC), which only told Chrome whether to
+connect. Chrome looked the name up again, so a domain could answer with a public
+address first and one in the house next, and a script that did not load let
+everything through.
 
-Two things the script cannot do by itself. Chrome never asks it about `127.x.y.z`
-and `169.254.x.y`, so `--host-resolver-rules` takes those away. And with IPv6 the
-machines in a house have public addresses: at start the ranges of the container's
-own interfaces are added. A container on Docker's own network does not see the
-house's IPv6 range, and Docker gives it no IPv6 by default.
+Tried with the image's own Chrome and a web server beside it: by number, by name,
+as `::ffff:`, as a picture, a WebSocket, a `fetch`, over WebRTC (TURN over TCP and
+UDP, STUN), over WebTransport, and with a domain that answered with a public
+address and the server's in turn. The server saw none of it, and public sites
+loaded.
 
-What is left: the script looks a name up, and Chrome looks it up again for the
-request. Someone who runs a domain of their own can have it answer with a public
-address first and one in your house next. And a router may show its own page on
-your public address, which the container has no way of knowing. If you share with people you would not
-let on your Wi-Fi, block the container from your network in your firewall as
-well.
+What is left: a router may show its own page on your public address, which the
+container has no way of knowing. A container on Docker's own network does not see
+the house's public IPv6 range either; Docker gives it no IPv6 by default.
 
-## What it does not shut
+## The other accounts' profiles
 
-`chrome://` pages (version, settings) still load by typing, and the developer
-tools still open from the keyboard (`Ctrl+Shift+I`). `DeveloperToolsAvailability`
-is **not** set, and must not be: switching the developer tools off by policy
-also refuses the debugging port the client drives the browser over (tried on
-both versions). This policy says nothing about what those two can reach.
+Every account that uses the device has a profile directory with its sign-ins, and
+Chrome opens one at a time, always as the same user. With the developer tools open
+a page could be handed any file that user can read, another account's cookies
+included: tried on Chrome 159, from the keyboard alone. `devtools://*` above
+closes that way, and `chrome-common.sh` closes the files themselves: before each
+launch every other profile is made root's, with no access for anyone else
+(`lock_other_profiles`). `DeveloperToolsAvailability` is **not** set, and must not
+be: switching the developer tools off by that policy also refuses the debugging
+port the client drives the browser over (tried on Chrome 149 and 158).
+
+After a Chrome bump, press `Ctrl+Shift+I` in the image's browser and expect
+"DevTools not allowed on this page".
+
+Where the profiles can't be closed (Chrome runs as root, or a network volume does
+not let owners change) the start log says so, and the client does not tell the
+server that it `keepsApart`: the server then lets only the device's owner open the
+browser.
 
 Keep this in step with `cloud/chrome/chrome-policies/managed/sjs.json` in the
 ops repo (the cloud dev/preview browser relays a live view the same way).

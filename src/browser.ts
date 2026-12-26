@@ -272,6 +272,23 @@ function handleMessage(msg: ServerMessage): void {
 // Connection management
 // =============================================================================
 
+/**
+ * What this image can do, for the server. `openProfile`: an older one keeps one
+ * profile for everyone. `keepsApart`: no page reaches the network the device is
+ * in, and nobody gets at another account's files, so the browser can be given to
+ * someone it is shared with. This client updates itself and the image doesn't,
+ * so the image says it (chrome-common.sh).
+ */
+export function features({
+  switches = canSwitch(),
+  env = process.env,
+}: { switches?: boolean; env?: NodeJS.ProcessEnv } = {}): string[] {
+  return [
+    ...(switches ? ["openProfile"] : []),
+    ...(env.SJS_BROWSER_KEEPS_APART === "1" ? ["keepsApart"] : []),
+  ];
+}
+
 export function connect(config: TunnelConfig): void {
   if (!config.serverUrl || !config.apiToken) {
     log("ERROR: SJS_SERVER_URL and SJS_API_TOKEN are required");
@@ -288,8 +305,7 @@ export function connect(config: TunnelConfig): void {
         version: config.buildVersion,
         imageVersion: config.imageVersion,
         headless: true,
-        // An older image keeps one profile for everyone and cannot do this.
-        features: canSwitch() ? ["openProfile"] : [],
+        features: features(),
       },
       log,
       onStatusChange: (s) => log(`Status: ${s}`),

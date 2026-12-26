@@ -38,8 +38,14 @@ gives them:
   Chrome restarts on that person's profile before they see the screen, and on an
   empty one after a shared device's turn is over. The clipboard is emptied with
   each switch.
+- **Not each other's files.** While one person's profile is open, the others are
+  closed to the browser.
 - **Not your home network.** Pages in this browser can't open your router or
   other machines in the house (`chrome-policies/README.md`).
+
+The last two are in the image, which doesn't update itself. Until you pull a new
+one, only you can open the browser on your device; the imports of people you
+share it with do run.
 
 They do use your internet connection and your IP address, so share it with
 people you trust.
@@ -53,8 +59,9 @@ people you trust.
 | `bootstrap.sh` | On-start auto-update: fetch → verify signature → run latest |
 | `enrol.sh` | Picks the device key: `SJS_API_TOKEN`, the kept `/data/device-key`, or a one-time `SJS_ENROL_TOKEN` traded for one |
 | `entrypoint.sh`, `chrome-common.sh` | Container startup + Chrome supervisor |
+| `home-proxy.ts` | The way out for pages: to the internet, not into your home network |
 | `scripts/chrome-pin.sh` | Checks and bumps the pinned Chrome version |
-| `chrome-policies/` | Managed Chrome policy baked into the image: no `file:` addresses, file dialogs or downloads from the browser's own controls |
+| `chrome-policies/` | Managed Chrome policy baked into the image: no `file:` addresses, developer tools, file dialogs or downloads from the browser's own controls |
 | `release.pub` | minisign public key for verifying release tarballs |
 | `docker-compose.example.yml` | Starting point for your own deployment |
 

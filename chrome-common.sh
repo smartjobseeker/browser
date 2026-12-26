@@ -19,7 +19,7 @@
 #                        "Who runs Chrome" below)
 #   CHROME_SANDBOX     — "auto" (default) or "off"
 #   BLOCK_HOME_NETWORK — "1" keeps every page off private addresses (see "The
-#                        home network" below)
+#                        home network" below); needs node and HOME_PROXY
 #
 # Read from the environment (optional):
 #   TZ                    — the time zone Chrome reports (default: UTC)
@@ -28,6 +28,7 @@
 #
 # Exports after sourcing:
 #   CHROME_PID, VNC_PID, XVFB_PID, SOCAT_PID
+#   SJS_BROWSER_KEEPS_APART — "1" when the browser can be given to others too
 # =============================================================================
 
 INTERNAL_CDP_PORT=$((CDP_PORT + 1))
@@ -118,6 +119,7 @@ get_viewport() {
 # the shared $SESSION_DIR. The value is validated to stay under /data/sessions.
 DESIRED_PROFILE_FILE="/data/sessions/.desired-profile-dir"
 CURRENT_PROFILE_FILE="/data/sessions/.current-profile-dir"
+PROFILES_DIR="/data/sessions/chrome-profiles"
 
 resolve_desired_profile_dir() {
   local dir=""
@@ -137,46 +139,26 @@ resolve_desired_profile_dir() {
 # Whoever steers the live view can type any address, and on a shared device
 # that is not only the owner. Chrome runs inside the owner's network, so
 # without this their router and the rest of the house opened as from the sofa.
-# Chrome asks this script about every request, a picture or a script in a page
-# included, and one for a private address is sent to a port nothing listens on.
-# Everything else goes out as before. chrome-policies/README.md has what was
-# tried. (A rule per range: the managed policy's URLBlocklist takes none.)
+# With BLOCK_HOME_NETWORK=1 the only way out for a page is a small proxy in this
+# container, which connects to the internet and to no address in the house
+# (HOME_PROXY; home-proxy.ts in the sjs-browser repo). While it is not running,
+# nothing loads. chrome-policies/README.md has what was tried.
 #
-# "::ffff:" addresses need no rule: Chrome compares them as the IPv4 address
-# they hold, and a rule for them matches every IPv4 address there is.
-#
-# With IPv6 the machines in the house have public addresses, in the range this
-# one is in. Those ranges are read from the network interfaces and added.
-own_ipv6_ranges() {
-  local address length scope
-  while read -r address _ length scope _; do
-    [ "$scope" = "00" ] || continue # 00 is global; the others are listed below
-    # An address handed out one by one says /128; the house's range is a /64.
-    length=$((0x$length < 64 ? 0x$length : 64))
-    printf ', "%s/%d"' "$(sed 's/..../&:/g; s/:$//' <<< "$address")" "$length"
-  done 2>/dev/null < "${IF_INET6:-/proc/net/if_inet6}"
-}
+# It runs as "nobody" where the container may switch user: not as root, and not
+# as Chrome's user, whose processes are all ended before each launch.
+HOME_PROXY="${HOME_PROXY:-/sjs-browser/home-proxy.ts}"
+HOME_PROXY_PORT=$((CDP_PORT + 2))
 
-home_network_pac() {
-  local own
-  own="$(own_ipv6_ranges)" || own="" # no IPv6: no such file
-  sed "s|/\* own \*/|$own|" << 'PAC'
-function FindProxyForURL(url, host) {
-  var NOWHERE = "PROXY 127.0.0.1:9";
-  var found = dnsResolveEx(host.replace(/^\[|\]$/g, ""));
-  if (!found) return NOWHERE;
-  var addresses = found.split(";");
-  var home = [
-    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
-    "172.16.0.0/12", "192.168.0.0/16", "::/127", "fc00::/7", "fe80::/10",
-    "64:ff9b::/96", "64:ff9b:1::/48"/* own */
-  ];
-  for (var i = 0; i < addresses.length; i++)
-    for (var j = 0; j < home.length; j++)
-      if (isInNetEx(addresses[i], home[j])) return NOWHERE;
-  return "DIRECT";
-}
-PAC
+start_home_proxy() {
+  local as=(setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs)
+  "${as[@]}" true 2> /dev/null || as=()
+  (
+    while true; do
+      "${as[@]}" env -i PATH="$PATH" node "$HOME_PROXY" "$HOME_PROXY_PORT" || true
+      echo "[Home network] The proxy stopped; pages load again once it is back"
+      sleep 1
+    done
+  ) &
 }
 
 # --- Who runs Chrome ---
@@ -276,6 +258,49 @@ mark_profile_root() {
   if [ -d "$profile" ] && [ ! -L "$profile" ] && [ "$(stat -c %u "$profile")" != "0" ]; then
     chown -h 0:0 "$profile" 2> /dev/null || true
   fi
+}
+
+# All profiles belong to the one user Chrome runs as, so whoever got Chrome to
+# open a file could read the sign-ins in another account's. While Chrome runs on
+# one profile, the others are root's and closed: only the directory itself
+# changes hands, and profile_state gives it back at its next launch. Nothing of
+# the user's is running here (the supervisor ends it all first), and the
+# directory above is root's, so the name cannot be swapped underneath.
+lock_other_profiles() {
+  local current="$1" dir
+  for dir in "$SESSION_DIR" "$PROFILES_DIR"/profile-*; do
+    if [ "$dir" = "$current" ] || [ -L "$dir" ] || [ ! -d "$dir" ]; then continue; fi
+    if "${CHROME_AS[@]}" test -w "$(dirname "$dir")" 2> /dev/null; then continue; fi
+    if chown -h 0:0 "$dir" 2> /dev/null; then chmod 700 "$dir" 2> /dev/null || true; fi
+  done
+  return 0
+}
+
+# Whether that works here, tried on a directory of its own: a network volume can
+# refuse to change owners, and a container may not switch user.
+profiles_can_be_locked() {
+  local probe="$PROFILES_DIR/.lock-probe" closed=1
+  [ ${#CHROME_AS[@]} -gt 0 ] || return 1
+  mkdir -p "$PROFILES_DIR" 2> /dev/null || return 1
+  if "${CHROME_AS[@]}" test -w "$PROFILES_DIR" || "${CHROME_AS[@]}" test -w "$(dirname "$PROFILES_DIR")"; then
+    return 1
+  fi
+  rm -rf "$probe"
+  mkdir "$probe" && chown -h "$CHROME_RUN_AS:$CHROME_GROUP" "$probe" 2> /dev/null \
+    && "${CHROME_AS[@]}" ls "$probe" > /dev/null 2>&1 \
+    && chown -h 0:0 "$probe" 2> /dev/null && chmod 700 "$probe" \
+    && ! "${CHROME_AS[@]}" ls "$probe" > /dev/null 2>&1 \
+    && closed=0
+  rm -rf "$probe"
+  return "$closed"
+}
+
+# What the last launch left outside its profile: temporary files, and whatever
+# Chrome keeps in its user's home. The next one may be another person's.
+clear_leftovers() {
+  find /tmp /dev/shm -xdev -mindepth 1 -user "$CHROME_RUN_AS" -delete 2> /dev/null
+  find "$CHROME_HOME" -xdev -mindepth 1 -delete 2> /dev/null
+  return 0
 }
 
 # The per-launch preparation, run as whoever runs this launch. As the user it
@@ -458,17 +483,28 @@ if [ ${#EXTRA_CHROME_ARGS[@]} -gt 0 ]; then
   CHROME_ARGS+=("${EXTRA_CHROME_ARGS[@]}")
 fi
 
-# Optional proxy support
+# Where pages go out. "<-loopback>": also for 127.x.y.z and 169.254.x.y, which
+# Chrome otherwise connects to by itself, whatever the proxy.
+HOME_NETWORK_CLOSED=0
 if [ -n "$SJS_PROXY_URL" ]; then
-  CHROME_ARGS=(--proxy-server="$SJS_PROXY_URL" "${CHROME_ARGS[@]}")
+  # Every request goes to that proxy, and none from here into the house.
+  CHROME_ARGS=(--proxy-server="$SJS_PROXY_URL" --proxy-bypass-list="<-loopback>" "${CHROME_ARGS[@]}")
+  HOME_NETWORK_CLOSED=1
   echo "[Chrome] Using proxy: $SJS_PROXY_URL"
 elif [ "${BLOCK_HOME_NETWORK:-}" = "1" ]; then
-  # Not with a proxy: every request goes there then, and none into the house.
-  CHROME_ARGS+=(--proxy-pac-url="data:application/x-ns-proxy-autoconfig;base64,$(home_network_pac | base64 -w0)")
-  # Chrome never asks the script about these two ranges, so they are taken away
-  # here, also as "::ffff:" addresses.
-  CHROME_ARGS+=(--host-resolver-rules="MAP 127.* ~NOTFOUND, MAP 169.254.* ~NOTFOUND, MAP *::ffff:7f* ~NOTFOUND, MAP *::ffff:a9fe:* ~NOTFOUND")
-  echo "[Chrome] Pages on the home network are blocked"
+  start_home_proxy
+  CHROME_ARGS+=(--proxy-server="socks5://127.0.0.1:$HOME_PROXY_PORT" --proxy-bypass-list="<-loopback>")
+  HOME_NETWORK_CLOSED=1
+fi
+
+# For the runtime, which tells the server: may someone else than the owner be
+# given this browser? Only where a page can't reach the house and nobody can
+# read another account's profile.
+export SJS_BROWSER_KEEPS_APART=0
+if [ "$HOME_NETWORK_CLOSED" = "1" ] && profiles_can_be_locked; then
+  SJS_BROWSER_KEEPS_APART=1
+elif [ "$HOME_NETWORK_CLOSED" = "1" ]; then
+  echo "[Chrome] The profiles can't be closed off from each other here (Chrome runs as root, or the owner of files in /data/sessions can't be changed). Only this device's owner can open its browser."
 fi
 
 # Chrome's environment: the container's, without the keys that are for the
@@ -502,6 +538,8 @@ echo "[Chrome] Time zone: ${TZ:-UTC}"
       # Nothing of the user's outlives a launch: a process left behind by the
       # last browser must not be at work in a profile while it is prepared.
       pkill -KILL -u "$CHROME_RUN_AS" 2> /dev/null || true
+      clear_leftovers
+      lock_other_profiles "$UDD"
       case "$(profile_state "$UDD")" in
         user) ;;
         root)

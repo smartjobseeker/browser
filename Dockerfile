@@ -190,6 +190,10 @@ COPY package.json tsconfig.json ./
 COPY src/ ./src/
 RUN npm install
 
+# What pages go out through (chrome-common.sh, "The home network"). Part of the
+# image and not of the auto-updated client, because Chrome starts first.
+COPY home-proxy.ts /sjs-browser/home-proxy.ts
+
 # Public key the bootstrap uses to verify downloaded release tarballs.
 COPY release.pub /sjs-browser/release.pub
 
