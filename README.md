@@ -27,6 +27,23 @@ Smart Job Seeker's design keeps the **client on your device open** and the
   logic that drives the browser live server-side and are not part of this
   repo.
 
+## Sharing a device
+
+You can share your device with other people from the SJS dashboard. What that
+gives them:
+
+- **One person at a time.** The server gives the live view to one person, or to
+  the import that is running, and turns the others away.
+- **Their own Chrome profile.** Each account has its own, with its own sign-ins.
+  Chrome restarts on that person's profile before they see the screen, and on an
+  empty one after a shared device's turn is over. The clipboard is emptied with
+  each switch.
+- **Not your home network.** Pages in this browser can't open your router or
+  other machines in the house (`chrome-policies/README.md`).
+
+They do use your internet connection and your IP address, so share it with
+people you trust.
+
 ## What's here
 
 | Path | What it is |

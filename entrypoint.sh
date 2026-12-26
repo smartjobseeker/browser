@@ -56,6 +56,11 @@ fi
 # shellcheck disable=SC2034 # read by chrome-common.sh
 CHROME_SANDBOX="${SJS_CHROME_SANDBOX:-auto}"
 
+# The router and the other machines in the house are not for whoever steers the
+# live view, nor for a page (chrome-common.sh, "The home network").
+# shellcheck disable=SC2034 # read by chrome-common.sh
+BLOCK_HOME_NETWORK=1
+
 # Start Chrome + VNC + socat (shared logic)
 # shellcheck source=chrome-common.sh
 source /chrome-common.sh

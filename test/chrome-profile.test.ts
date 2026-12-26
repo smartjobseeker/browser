@@ -56,6 +56,15 @@ describe("ensureChromeProfile", () => {
     assert.equal(desired(), "/data/sessions/chrome-user-data");
   });
 
+  it("has a profile of nobody's for between two people's turns", async () => {
+    current(PROFILE_1);
+    const switching = ensureChromeProfile("idle", { dir, timeoutMs: 5000, pollMs: 5 });
+    setTimeout(() => current("/data/sessions/chrome-profiles/profile-idle"), 20);
+    await switching;
+    assert.equal(desired(), "/data/sessions/chrome-profiles/profile-idle");
+    assertChromeProfile("idle", { dir });
+  });
+
   it("leaves an older image, which cannot switch, alone", async () => {
     await ensureChromeProfile(2, quick());
     assertChromeProfile(2, { dir });

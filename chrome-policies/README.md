@@ -62,6 +62,38 @@ loopback name against the port.
 Nothing in an import needs a loopback page. If you serve something of your own
 on the container's loopback and want this browser to open it, it will not.
 
+## The home network, which this policy leaves to Chrome's proxy script
+
+The container sits in your home network, and whoever steers the live view can
+type any address. On a device you share that is not only you, so no page may
+reach your router or the other machines in the house. `URLBlocklist` cannot say
+that: it knows single addresses, not ranges, and it judges a name without
+looking up where it leads.
+
+So `chrome-common.sh` (`home_network_pac`) gives Chrome a proxy script, which it
+asks about every request, pictures and scripts in a page included. An address in
+a private, loopback or link-local range, or a name that leads to one, is sent to
+a port nothing listens on, and the page says there is no internet. Everything
+else goes out directly, as it did before. With `SJS_PROXY_URL` set the script is
+left out: every request then goes to that proxy and none into the house.
+
+Tried with the image's own Chrome and a web server beside it, by number, by
+name, as `::ffff:` and over IPv6, and as pictures in a public page: the server
+saw all of them without the script and none with it. One trap: a rule for
+`::ffff:0:0/96` matches every IPv4 address there is, public ones too.
+
+Two things the script cannot do by itself. Chrome never asks it about `127.x.y.z`
+and `169.254.x.y`, so `--host-resolver-rules` takes those away. And with IPv6 the
+machines in a house have public addresses: at start the ranges of the container's
+own interfaces are added. A container on Docker's own network does not see the
+house's IPv6 range, and Docker gives it no IPv6 by default.
+
+What is left: the script looks a name up, and Chrome looks it up again for the
+request. Someone who runs a domain of their own can have it answer with a public
+address first and one in your house next. If you share with people you would not
+let on your Wi-Fi, block the container from your network in your firewall as
+well.
+
 ## What it does not shut
 
 `chrome://` pages (version, settings) still load by typing, and the developer

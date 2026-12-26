@@ -7,7 +7,8 @@ import { createCdpBridge } from "../cdp-bridge.js";
 import { stopVncRelay } from "../vnc-relay.js";
 import { state } from "./state.js";
 import { log, send } from "./log.js";
-import { assertChromeProfile, ensureChromeProfile } from "./chrome-profile.js";
+import { assertChromeProfile, ensureChromeProfile, type ChromeProfile } from "./chrome-profile.js";
+import { clipboardFor } from "./clipboard.js";
 import { fetchCdpVersion } from "./cdp.js";
 import { ensureDeviceRules, deviceRules, deviceRulesUrl } from "./rules-in-browser.js";
 
@@ -54,6 +55,7 @@ export async function handleStartSession(_config: {
     // Put Chrome on this credential's own profile dir before connecting, so
     // accounts don't share one cookie jar.
     await ensureChromeProfile(_config.profileId);
+    await clipboardFor(_config.profileId);
 
     // Chrome is already running in the container — just connect to it
     log("Connecting to Chrome CDP...");
@@ -99,6 +101,34 @@ export async function handleStartSession(_config: {
     log(`ERROR: Failed to start session: ${error}`);
     send({ type: "sessionError", error });
     log("Status: connected");
+  }
+}
+
+/**
+ * Put Chrome on one account's profile, or on the idle one, outside a session:
+ * before a person gets the live view, and after their turn. The server hands
+ * the browser over only on `success`, so that is sent when Chrome answers from
+ * the profile asked for, with the device's rules in it.
+ */
+export async function handleOpenProfile(
+  requestId: string,
+  profileId: number | null,
+): Promise<void> {
+  const profile: ChromeProfile = profileId ?? "idle";
+  try {
+    if (state.currentCdpBridge) throw new Error("An import is running in this browser");
+    // Whoever was watching does not see what comes next.
+    stopVncRelay();
+    await ensureChromeProfile(profile);
+    await clipboardFor(profile);
+    const info = await fetchCdpVersion();
+    assertChromeProfile(profile);
+    await ensureDeviceRules(info.webSocketDebuggerUrl as string);
+    send({ type: "openProfileResponse", requestId, success: true });
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    log(`ERROR: openProfile failed: ${error}`);
+    send({ type: "openProfileResponse", requestId, success: false, error });
   }
 }
 

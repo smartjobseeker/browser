@@ -12,6 +12,7 @@
 import { startVncRelay, handleVncData, stopVncRelay } from "./vnc-relay.js";
 import type { ServerMessage } from "./protocol.js";
 import { TunnelConnection } from "./tunnel-connection.js";
+import { canSwitch } from "./browser/chrome-profile.js";
 import { state } from "./browser/state.js";
 import { logTrace, log, withStep, send } from "./browser/log.js";
 import { withInputGate, withDeviceRules } from "./browser/rules-in-browser.js";
@@ -35,6 +36,7 @@ import {
   stopSession,
   handleReleaseCdp,
   handleCdpVersionRequest,
+  handleOpenProfile,
 } from "./browser/session.js";
 
 // Capabilities advertised in the startup log so a quick `docker logs` grep
@@ -53,6 +55,7 @@ const SUPPORTED_HANDLERS = [
   "rawScrollEvent",
   "rawKeyEvent",
   "openPage",
+  "openProfile",
   "logConfig",
   "clientLog",
 ];
@@ -251,6 +254,10 @@ function handleMessage(msg: ServerMessage): void {
       });
       break;
 
+    case "openProfile":
+      enqueueLifecycle("openProfile", () => handleOpenProfile(msg.requestId, msg.profileId));
+      break;
+
     case "cdp":
     case "cdpBinary":
       // Handled by the CDP bridge listener
@@ -281,6 +288,8 @@ export function connect(config: TunnelConfig): void {
         version: config.buildVersion,
         imageVersion: config.imageVersion,
         headless: true,
+        // An older image keeps one profile for everyone and cannot do this.
+        features: canSwitch() ? ["openProfile"] : [],
       },
       log,
       onStatusChange: (s) => log(`Status: ${s}`),

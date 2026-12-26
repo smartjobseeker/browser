@@ -18,6 +18,12 @@ export interface TunnelAuthMessage {
   version: string;
   /** True when the tunnel client runs on a virtual display (Xvfb/Docker) */
   headless?: boolean;
+  /**
+   * What this client can do that an older one cannot. `openProfile`: it puts
+   * Chrome on one account's profile when asked, so the live view can be given
+   * to someone the device is shared with.
+   */
+  features?: string[];
 }
 
 export interface TunnelSessionReady {
@@ -410,6 +416,25 @@ export interface TunnelOpenPageResponse {
   error?: string;
 }
 
+/**
+ * Server → Client: put Chrome on this account's profile, or with `null` on an
+ * empty one that is nobody's. Outside a session: before a person gets the live
+ * view, and when their turn is over.
+ */
+export interface TunnelOpenProfile {
+  type: "openProfile";
+  requestId: string;
+  profileId: number | null;
+}
+
+/** Client → Server: `success` once Chrome runs on the profile asked for. */
+export interface TunnelOpenProfileResponse {
+  type: "openProfileResponse";
+  requestId: string;
+  success: boolean;
+  error?: string;
+}
+
 // ============================================================================
 // Union types
 // ============================================================================
@@ -425,6 +450,7 @@ export type ClientMessage =
   | TunnelScrollRevealLazyContentResponse
   | TunnelTypeTextResponse
   | TunnelOpenPageResponse
+  | TunnelOpenProfileResponse
   | TunnelCdpMessage
   | TunnelCdpBinary
   | TunnelVncReady
@@ -458,5 +484,6 @@ export type ServerMessage =
   | TunnelRawScrollEvent
   | TunnelRawKeyEvent
   | TunnelOpenPage
+  | TunnelOpenProfile
   | TunnelLogConfig
   | TunnelPing;

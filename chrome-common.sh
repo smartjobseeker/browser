@@ -18,6 +18,8 @@
 #   CHROME_RUN_AS      — user Chrome runs as instead of root (optional; see
 #                        "Who runs Chrome" below)
 #   CHROME_SANDBOX     — "auto" (default) or "off"
+#   BLOCK_HOME_NETWORK — "1" keeps every page off private addresses (see "The
+#                        home network" below)
 #
 # Read from the environment (optional):
 #   TZ                    — the time zone Chrome reports (default: UTC)
@@ -129,6 +131,50 @@ resolve_desired_profile_dir() {
   else
     echo "$SESSION_DIR"
   fi
+}
+
+# --- The home network ---
+# Whoever steers the live view can type any address, and on a shared device
+# that is not only the owner. Chrome runs inside the owner's network, so
+# without this their router and the rest of the house opened as from the sofa.
+# Chrome asks this script about every request, a picture or a script in a page
+# included, and one for a private address is sent to a port nothing listens on.
+# Everything else goes out as before. chrome-policies/README.md has what was
+# tried. (A rule per range: the managed policy's URLBlocklist takes none.)
+#
+# "::ffff:" addresses need no rule: Chrome compares them as the IPv4 address
+# they hold, and a rule for them matches every IPv4 address there is.
+#
+# With IPv6 the machines in the house have public addresses, in the range this
+# one is in. Those ranges are read from the network interfaces and added.
+own_ipv6_ranges() {
+  local address length scope
+  while read -r address _ length scope _; do
+    [ "$scope" = "00" ] || continue # 00 is global; the others are listed below
+    printf ', "%s/%d"' "$(sed 's/..../&:/g; s/:$//' <<< "$address")" "0x$length"
+  done 2>/dev/null < "${IF_INET6:-/proc/net/if_inet6}"
+}
+
+home_network_pac() {
+  local own
+  own="$(own_ipv6_ranges)" || own="" # no IPv6: no such file
+  sed "s|/\* own \*/|$own|" << 'PAC'
+function FindProxyForURL(url, host) {
+  var NOWHERE = "PROXY 127.0.0.1:9";
+  var found = dnsResolveEx(host.replace(/^\[|\]$/g, ""));
+  if (!found) return NOWHERE;
+  var addresses = found.split(";");
+  var home = [
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+    "172.16.0.0/12", "192.168.0.0/16", "::/127", "fc00::/7", "fe80::/10",
+    "64:ff9b::/96", "64:ff9b:1::/48"/* own */
+  ];
+  for (var i = 0; i < addresses.length; i++)
+    for (var j = 0; j < home.length; j++)
+      if (isInNetEx(addresses[i], home[j])) return NOWHERE;
+  return "DIRECT";
+}
+PAC
 }
 
 # --- Who runs Chrome ---
@@ -414,6 +460,12 @@ fi
 if [ -n "$SJS_PROXY_URL" ]; then
   CHROME_ARGS=(--proxy-server="$SJS_PROXY_URL" "${CHROME_ARGS[@]}")
   echo "[Chrome] Using proxy: $SJS_PROXY_URL"
+elif [ "${BLOCK_HOME_NETWORK:-}" = "1" ]; then
+  # Not with a proxy: every request goes there then, and none into the house.
+  CHROME_ARGS+=(--proxy-pac-url="data:application/x-ns-proxy-autoconfig;base64,$(home_network_pac | base64 -w0)")
+  # Chrome never asks the script about these two ranges, so they are taken away here.
+  CHROME_ARGS+=(--host-resolver-rules="MAP 127.* ~NOTFOUND, MAP 169.254.* ~NOTFOUND")
+  echo "[Chrome] Pages on the home network are blocked"
 fi
 
 # Chrome's environment: the container's, without the keys that are for the

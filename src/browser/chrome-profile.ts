@@ -20,10 +20,17 @@ const SESSIONS_DIR = "/data/sessions";
  */
 const SWITCH_TIMEOUT_MS = 25_000;
 
-function profileDirFor(profileId?: number): string {
-  return typeof profileId === "number"
-    ? `${SESSIONS_DIR}/chrome-profiles/profile-${profileId}`
-    : `${SESSIONS_DIR}/chrome-user-data`;
+/**
+ * An account's own profile by its id, or `idle`: one nobody signs in to, where
+ * a shared device waits between two people's turns. Left out, the profile every
+ * account shared before each had its own.
+ */
+export type ChromeProfile = number | "idle" | undefined;
+
+function profileDirFor(profile: ChromeProfile): string {
+  return profile === undefined
+    ? `${SESSIONS_DIR}/chrome-user-data`
+    : `${SESSIONS_DIR}/chrome-profiles/profile-${profile}`;
 }
 
 /** Where the two files are. Another folder only in tests. */
@@ -49,7 +56,7 @@ function read(file: string): string {
  * This keeps the auto-updated runtime tarball safe to land before the image
  * is re-pulled.
  */
-function canSwitch(dir: string): boolean {
+export function canSwitch(dir: string = SESSIONS_DIR): boolean {
   return fs.existsSync(currentFile(dir));
 }
 
@@ -62,12 +69,12 @@ function canSwitch(dir: string): boolean {
  * switch and the next try finds it done.
  */
 export async function ensureChromeProfile(
-  profileId?: number,
+  profile?: ChromeProfile,
   { dir = SESSIONS_DIR, timeoutMs = SWITCH_TIMEOUT_MS, pollMs = 500 } = {},
 ): Promise<void> {
   if (!canSwitch(dir)) return;
 
-  const target = profileDirFor(profileId);
+  const target = profileDirFor(profile);
 
   // Asked for even when Chrome is on it already: an earlier request that timed
   // out may still be waiting, and would take Chrome away during this session.
@@ -91,11 +98,11 @@ export async function ensureChromeProfile(
  * Chrome answered, this says which profile that answer came from.
  */
 export function assertChromeProfile(
-  profileId?: number,
+  profile?: ChromeProfile,
   { dir = SESSIONS_DIR }: { dir?: string } = {},
 ): void {
   if (!canSwitch(dir)) return;
-  if (read(currentFile(dir)) !== profileDirFor(profileId)) {
+  if (read(currentFile(dir)) !== profileDirFor(profile)) {
     throw new Error("Chrome is on another account's profile, so the session was not started");
   }
 }

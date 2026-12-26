@@ -29,6 +29,8 @@ export interface AuthPayload {
    */
   imageVersion?: string;
   headless?: boolean;
+  /** What this client can do that an older one cannot; see the server's protocol.ts. */
+  features?: string[];
 }
 
 export interface AuthOkMessage {
@@ -132,6 +134,7 @@ export class TunnelConnection {
         version: this.opts.auth.version,
         imageVersion: this.opts.auth.imageVersion,
         headless: this.opts.auth.headless,
+        features: this.opts.auth.features,
       });
     });
 
