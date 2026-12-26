@@ -201,7 +201,7 @@ describe("what the client tells the server", () => {
 describe("Chrome's flags", () => {
   // Chrome reads only the last --disable-features, so a second one would undo the first.
   it("open no page of Chrome's own that an import takes for a tab", () => {
-    const flags = common.match(/^ *--disable-features=\S+$/gm) ?? [];
+    const flags = common.match(/^ *"?--disable-features=[^"\s]+/gm) ?? [];
     assert.equal(flags.length, 1);
     assert.match(flags[0], /[=,]WebUIOmniboxPopup(,|$)/);
   });
