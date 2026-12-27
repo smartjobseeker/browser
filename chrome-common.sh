@@ -398,9 +398,15 @@ echo "[Xvfb] Started on display :99"
 # owner, so every paste after the first pasted the first text again. x11vnc
 # still writes each text it receives to CUT_BUFFER0, and the bridge below
 # (2c) takes CLIPBOARD with it in a new process each time.
+#
+# -rfbportv6 and -listenv6: -listen says where it listens on IPv4 only. Without
+# these x11vnc also takes port 5900 on every IPv6 address of the container,
+# whatever port and address it was given.
 X11VNC_AVOID_WINDOWS=never x11vnc -display :99 \
   -rfbport "$VNC_PORT" \
   -listen "${VNC_BIND_ADDR:-0.0.0.0}" \
+  -rfbportv6 "$VNC_PORT" \
+  -listenv6 ::1 \
   -N -forever \
   -passwd "${VNC_PASSWORD:-secret}" \
   -shared \
@@ -419,6 +425,8 @@ if [ -n "${VNC_LAN_PASSWORD:-}" ]; then
   X11VNC_AVOID_WINDOWS=never x11vnc -display :99 \
     -rfbport "${VNC_LAN_PORT:-5901}" \
     -listen 0.0.0.0 \
+    -rfbportv6 "${VNC_LAN_PORT:-5901}" \
+    -listenv6 ::1 \
     -forever \
     -passwd "$VNC_LAN_PASSWORD" \
     -shared \

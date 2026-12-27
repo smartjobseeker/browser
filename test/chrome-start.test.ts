@@ -206,3 +206,16 @@ describe("Chrome's flags", () => {
     assert.match(flags[0], /[=,]WebUIOmniboxPopup(,|$)/);
   });
 });
+
+describe("the VNC servers", () => {
+  it("listen on no IPv6 address but the container's own", () => {
+    const starts = common.match(/x11vnc -display(?:.*\\\n)+/g) ?? [];
+    assert.equal(starts.length, 2);
+    for (const start of starts) {
+      const port = /-rfbport ("[^"]+")/.exec(start)?.[1];
+      assert.ok(port);
+      assert.ok(start.includes(`-rfbportv6 ${port} `), start);
+      assert.ok(start.includes("-listenv6 ::1 "), start);
+    }
+  });
+});
