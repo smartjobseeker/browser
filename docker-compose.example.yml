@@ -13,9 +13,10 @@ services:
     restart: unless-stopped
     shm_size: "512m"          # Chrome needs shared memory for rendering
     labels:
-      # Opt-in marker for the Watchtower overlay. Harmless if Watchtower
-      # isn't running. See docker-compose.watchtower.yml.
-      - "com.centurylinklabs.watchtower.enable=true"
+      # Puts this container in the scope of the Watchtower overlay. A
+      # Watchtower of your own then leaves it alone. See
+      # docker-compose.watchtower.yml.
+      - "com.centurylinklabs.watchtower.scope=sjs-browser"
     volumes:
       - chrome_data:/data  # Persist Chrome profile (cookies, login sessions)
     environment:

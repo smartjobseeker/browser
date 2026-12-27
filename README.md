@@ -142,14 +142,16 @@ you), and at least every month or two.
 If your platform has a built-in image-update flow, use it:
 
 - **Synology** (Container Manager): enable **Auto-update** on the project.
-- **TrueNAS Scale 24.10+**: enable **Auto Update** on the custom app;
-  optionally schedule the system-wide **Update Applications** task.
+- **TrueNAS Scale 24.10+**: the app shows an **Update** button when a new
+  image is out. It pulls the image and starts the app again.
 - **Unraid**: install the **CA Auto Update Applications** plugin and enable it
   for the sjs-browser container.
 - **QNAP** (Container Station): no built-in scheduler — pull manually, or cron
   `docker compose pull && up -d`.
 - **Plain Docker**: a cron entry, e.g.
-  `0 4 * * 0 cd /opt/sjs-browser && docker compose pull && docker compose up -d`.
+  `0 4 * * 0 cd /opt/sjs-browser && docker compose pull && docker compose up -d`,
+  or the Watchtower overlay in `docker-compose.watchtower.yml`. The overlay needs
+  the Docker socket, which is full control of Docker on that machine.
 
 **TrueNAS Scale ≤ 24.04** (Bluefin / Cobia / Dragonfish) runs apps on
 k3s + containerd, not Docker. The bootstrap still works, but image updates are
