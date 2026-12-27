@@ -25,8 +25,10 @@
 #   SJS_PROXY_URL       — Proxy URL for Chrome
 #   SJS_VNC_PASSWORD    — your own password; switches on VNC for a client on
 #                         your network, on SJS_VNC_LAN_PORT (default 5901)
-#   SJS_BROWSER_CHANNEL — "stable" (default), a pinned tag like "v0.5.27",
-#                         or "disabled" to skip the bootstrap auto-update
+#   SJS_BROWSER_AUTO_UPDATE — "false" runs the code on disk and fetches nothing
+#   SJS_BROWSER_CHANNEL — which releases to follow: "stable" (default), "beta"
+#                         or a pinned tag like "v1.0.6". "disabled" is the older
+#                         way to write SJS_BROWSER_AUTO_UPDATE=false
 #
 # Build context is the repo root (all sources live here, including the
 # vendored chrome-common.sh shared with the cloud chrome/ dev image):

@@ -47,7 +47,7 @@ const imageBuildDate = process.env.SJS_BROWSER_BUILD_DATE ?? "unknown";
  * The running app's identity: `.build-info.json`, written into the tarball at
  * release time so it stays accurate after the bootstrap extracts a newer
  * version. Falls back to the image's own when no tarball is installed — first
- * boot, or `SJS_BROWSER_CHANNEL=disabled`, where the two are legitimately equal.
+ * boot, or `SJS_BROWSER_AUTO_UPDATE=false`, where the two are legitimately equal.
  */
 function readAppBuildInfo(): { version: string; build_date: string } {
   try {
@@ -81,10 +81,14 @@ console.log("============================================");
 // updates on host-driven restarts (reboot, daemon restart, healthcheck
 // failure, manual `docker compose restart`).
 const watchdogChannel = process.env.SJS_BROWSER_CHANNEL ?? "stable";
+// bootstrap.sh hands this on as plain true or false. The channel is read too,
+// for an image whose bootstrap is older than the setting.
+const autoUpdate =
+  process.env.SJS_BROWSER_AUTO_UPDATE !== "false" && watchdogChannel !== "disabled";
 const watchdogRepo = process.env.SJS_BROWSER_REPO ?? "smartjobseeker/browser";
 const WATCHDOG_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
-if (watchdogChannel !== "disabled" && buildVersion !== "unknown") {
+if (autoUpdate && buildVersion !== "unknown") {
   // Endpoint per channel — must mirror bootstrap.sh:
   //   stable → /releases/latest      (excludes pre-releases)
   //   beta   → /releases?per_page=1  (newest release, including pre-releases)

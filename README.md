@@ -84,9 +84,9 @@ keeps it in `/data/device-key`, so the volume must persist.
 
 The image auto-updates: on each container start the bootstrap fetches the
 latest signed release from this repo, verifies it, and runs it — so you stay
-current without editing your compose file. Pin or disable this via the
-`SJS_BROWSER_CHANNEL` env var (`stable` default, a tag like `v1.0.0`, or
-`disabled`).
+current without editing your compose file. `SJS_BROWSER_AUTO_UPDATE=false` turns
+that off, and `SJS_BROWSER_CHANNEL` says which releases to follow (`stable` by
+default, `beta`, or one tag like `v1.0.0`).
 
 ## Keeping it up to date
 
@@ -115,13 +115,25 @@ other error, it falls back to the previously-installed code or to the source
 baked into the image — the container is always runnable, including fully
 offline on first boot.
 
-Pin the app to one release, or opt out of the bootstrap entirely, via
-`SJS_BROWSER_CHANNEL`:
+To turn it off:
 
 ```yaml
 environment:
-  - SJS_BROWSER_CHANNEL=v1.0.0    # pin to this release tag; no auto-update beyond it
-  # - SJS_BROWSER_CHANNEL=disabled  # no network calls to GitHub; run on-disk code only
+  SJS_BROWSER_AUTO_UPDATE: "false" # no calls to GitHub; run the code on disk only
+```
+
+The container then runs the version it fetched last, or the code in its image if
+it never fetched one. This needs an image newer than v1.0.7-beta.7. On an older
+one, set `SJS_BROWSER_CHANNEL: "disabled"`, which still works on newer ones too.
+
+To run one version, for example to test a beta while a newer one is out, name it
+twice: the image tag sets Chrome and the base OS, the channel sets the app code.
+With only the image tag, the container still follows the stable releases.
+
+```yaml
+image: gitaarik036/sjs-browser:v1.0.7-beta.7
+environment:
+  SJS_BROWSER_CHANNEL: "v1.0.7-beta.7"
 ```
 
 ### Updating the image (Chrome, Node, base OS)

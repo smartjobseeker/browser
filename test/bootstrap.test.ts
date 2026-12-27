@@ -72,13 +72,14 @@ function installed(version: string, options: { current?: boolean } = {}): void {
   }
 }
 
-function boot(channel?: string): { started: string; log: string } {
+function boot(channel?: string, autoUpdate?: string): { started: string; log: string } {
   const result = spawnSync("bash", [script], {
     encoding: "utf8",
     env: {
       PATH: `${join(root, "bin")}:${process.env.PATH}`,
       SERVED: served,
       ...(channel ? { SJS_BROWSER_CHANNEL: channel } : {}),
+      ...(autoUpdate !== undefined ? { SJS_BROWSER_AUTO_UPDATE: autoUpdate } : {}),
     },
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -224,6 +225,66 @@ describe("a release that is not what it says", () => {
 
     assert.equal(boot("v1.0.5").started, "1.0.5");
     assert.equal(current(), "1.0.5");
+  });
+});
+
+describe("turning auto-update off", () => {
+  it("runs what an earlier start installed, not the newer release", () => {
+    installed("1.0.6", { current: true });
+    publish("v1.0.7");
+
+    assert.equal(boot(undefined, "false").started, "1.0.6");
+    assert.equal(current(), "1.0.6");
+  });
+
+  it("runs the image's own code when nothing was installed", () => {
+    publish("v1.0.7");
+
+    assert.equal(boot(undefined, "false").started, "baked");
+    assert.equal(current(), null);
+  });
+
+  it("wins from a channel, and says the channel is not followed", () => {
+    publish("v1.0.7-beta.2");
+
+    const { started, log } = boot("beta", "false");
+    assert.equal(started, "baked");
+    assert.match(log, /channel 'beta' is not followed/);
+  });
+
+  it("takes the other ways to write no", () => {
+    publish("v1.0.7");
+
+    for (const value of ["False", "0", "no", "off"]) {
+      assert.equal(boot(undefined, value).started, "baked", value);
+    }
+  });
+
+  it("still takes the channel's older 'disabled', whatever this one says", () => {
+    publish("v1.0.7");
+
+    assert.equal(boot("disabled").started, "baked");
+    assert.equal(boot("disabled", "true").started, "baked");
+  });
+
+  it("keeps updating on an empty or unreadable value, and warns about the last", () => {
+    publish("v1.0.7");
+
+    assert.equal(boot(undefined, "").started, "1.0.7");
+    const { started, log } = boot(undefined, "maybe");
+    assert.equal(started, "1.0.7");
+    assert.match(log, /WARN: SJS_BROWSER_AUTO_UPDATE is 'maybe'/);
+  });
+
+  it("hands the running code plain true or false", () => {
+    executable(
+      join(root, "baked/node_modules/.bin/tsx"),
+      'echo "RAN update=$SJS_BROWSER_AUTO_UPDATE"',
+    );
+
+    assert.equal(boot(undefined, "Off").started, "update=false");
+    assert.equal(boot("disabled").started, "update=false");
+    assert.equal(boot().started, "update=true");
   });
 });
 

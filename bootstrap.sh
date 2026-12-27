@@ -26,6 +26,22 @@ LOG_PREFIX="[bootstrap]"
 
 log() { echo "$LOG_PREFIX $*"; }
 
+# Whether to fetch new releases at all. The channel says which ones to follow;
+# its value "disabled" is the older way to turn updates off and still works.
+# The outcome is exported as plain true or false, because main.ts checks for
+# releases while it runs and has to agree with what was decided here.
+AUTO_UPDATE="${SJS_BROWSER_AUTO_UPDATE:-true}"
+case "${AUTO_UPDATE,,}" in
+  true | 1 | yes | on) AUTO_UPDATE=true ;;
+  false | 0 | no | off) AUTO_UPDATE=false ;;
+  *)
+    log "WARN: SJS_BROWSER_AUTO_UPDATE is '$AUTO_UPDATE', not true or false: updating"
+    AUTO_UPDATE=true
+    ;;
+esac
+if [ "$CHANNEL" = "disabled" ]; then AUTO_UPDATE=false; fi
+export SJS_BROWSER_AUTO_UPDATE="$AUTO_UPDATE"
+
 # True when version $1 is older than version $2. Compares the x.y.z part by
 # number, and takes a pre-release (1.2.3-beta.1) as older than its release
 # (1.2.3). `sed -n 1p` and not `head -1`: head leaves early, and under
@@ -89,8 +105,8 @@ fetch_release_json() {
 mkdir -p "$APPS_DIR"
 
 UPDATED=false
-if [ "$CHANNEL" = "disabled" ]; then
-  log "auto-update disabled (SJS_BROWSER_CHANNEL=disabled), skipping fetch"
+if [ "$AUTO_UPDATE" = false ]; then
+  log "auto-update is off, running what is installed (channel '$CHANNEL' is not followed)"
 elif RELEASE_JSON=$(fetch_release_json 2>/dev/null); then
   TAG=$(echo "$RELEASE_JSON" | jq -r '.tag_name // empty')
   TARBALL_URL=$(echo "$RELEASE_JSON" | jq -r '.assets[]? | select(.name | endswith(".tar.gz")) | .browser_download_url' | head -1)
