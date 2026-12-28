@@ -72,3 +72,10 @@ test("a pause that is no number, or too long, is cut back", () => {
     [0, WHEEL_LIMITS.delayMs, 0],
   );
 });
+
+test("many tiny steps send no more notches than the limit", async () => {
+  const steps = Array.from({ length: 1_000_000 }, () => ({ deltaY: 0.001, delayMs: 0 }));
+  assert.ok(boundedWheelSteps(steps).length <= WHEEL_LIMITS.notches);
+  const turned = await turn(steps);
+  assert.ok(turned.length > 0 && turned.length <= WHEEL_LIMITS.notches);
+});

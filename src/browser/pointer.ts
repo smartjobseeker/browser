@@ -10,8 +10,17 @@ import { inNotches, notchPx } from "../human-input.js";
 import { log, send } from "./log.js";
 import { withDirectPageCdp, CDP_PORT } from "./cdp.js";
 
-/** Far more than a page is ever scrolled at once: a step, all steps, a pause. */
-export const WHEEL_LIMITS = { stepPx: 10_000, totalPx: 50_000, delayMs: 5_000 };
+/**
+ * Far more than a page is ever scrolled at once: a step, all steps, a pause,
+ * and what is sent for one call: notches, and their pauses together.
+ */
+export const WHEEL_LIMITS = {
+  stepPx: 10_000,
+  totalPx: 50_000,
+  delayMs: 5_000,
+  notches: 500,
+  totalDelayMs: 30_000,
+};
 
 /**
  * The server's steps as far as this device follows them. They come from the
@@ -27,6 +36,8 @@ export function boundedWheelSteps(
   const kept: { deltaY: number; delayMs: number }[] = [];
   let total = 0;
   for (const step of steps) {
+    // Each step turns at least one notch, however small it is.
+    if (kept.length >= WHEEL_LIMITS.notches) break;
     const deltaY = Number(step?.deltaY);
     const delayMs = Number(step?.delayMs);
     if (!Number.isFinite(deltaY)) continue;
@@ -53,7 +64,12 @@ export async function turnWheel(
   y: number,
   steps: { deltaY: number; delayMs: number }[],
 ): Promise<void> {
-  for (const { deltaY, delayMs } of inNotches(boundedWheelSteps(steps), notchPx("linux"))) {
+  const notches = inNotches(boundedWheelSteps(steps), notchPx("linux")).slice(
+    0,
+    WHEEL_LIMITS.notches,
+  );
+  let paused = 0;
+  for (const { deltaY, delayMs } of notches) {
     pageWs.send(
       JSON.stringify({
         id: nextId(),
@@ -61,7 +77,11 @@ export async function turnWheel(
         params: { type: "mouseWheel", x, y, deltaX: 0, deltaY },
       }),
     );
-    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+    const pause = Math.min(delayMs, WHEEL_LIMITS.totalDelayMs - paused);
+    if (pause > 0) {
+      paused += pause;
+      await new Promise((r) => setTimeout(r, pause));
+    }
   }
 }
 
