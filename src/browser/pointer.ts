@@ -6,8 +6,33 @@ import http from "http";
 import { spawn } from "child_process";
 import { computeBezierPath } from "../pointer-path.js";
 import { state } from "./state.js";
+import { inNotches, notchPx } from "../human-input.js";
 import { log, send } from "./log.js";
 import { withDirectPageCdp, CDP_PORT } from "./cdp.js";
+
+/**
+ * Turn the wheel at a point, in whole notches of this system's wheel: a page
+ * can tell any other step from a real one, and older servers send steps of
+ * any size. The pause after each step stays the one it came with.
+ */
+export async function turnWheel(
+  pageWs: Pick<WebSocket, "send">,
+  nextId: () => number,
+  x: number,
+  y: number,
+  steps: { deltaY: number; delayMs: number }[],
+): Promise<void> {
+  for (const { deltaY, delayMs } of inNotches(steps, notchPx("linux"))) {
+    pageWs.send(
+      JSON.stringify({
+        id: nextId(),
+        method: "Input.dispatchMouseEvent",
+        params: { type: "mouseWheel", x, y, deltaX: 0, deltaY },
+      }),
+    );
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+  }
+}
 
 export async function handleScrollWheel(
   mouseX: number,
@@ -23,18 +48,7 @@ export async function handleScrollWheel(
       }),
     );
 
-    for (const step of steps) {
-      pageWs.send(
-        JSON.stringify({
-          id: nextId(),
-          method: "Input.dispatchMouseEvent",
-          params: { type: "mouseWheel", x: mouseX, y: mouseY, deltaX: 0, deltaY: step.deltaY },
-        }),
-      );
-      if (step.delayMs > 0) {
-        await new Promise((r) => setTimeout(r, step.delayMs));
-      }
-    }
+    await turnWheel(pageWs, nextId, mouseX, mouseY, steps);
   });
   log(`Scrolled ${steps.length} steps locally`);
 }

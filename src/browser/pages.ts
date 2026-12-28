@@ -5,6 +5,7 @@ import WebSocket from "ws";
 import { guardCommand } from "../cdp-guard.js";
 import { log, send } from "./log.js";
 import { fetchCdpVersion, withDirectPageCdp } from "./cdp.js";
+import { turnWheel } from "./pointer.js";
 
 /**
  * Manual-browser entrypoint: open a new tab in the already-running Chrome
@@ -143,18 +144,11 @@ export async function handleScrollRevealLazyContent(
         }),
       );
 
-      for (let i = 0; i < steps; i++) {
-        const deltaY = 500 + (Math.random() - 0.5) * 400;
-        pageWs.send(
-          JSON.stringify({
-            id: nextId(),
-            method: "Input.dispatchMouseEvent",
-            params: { type: "mouseWheel", x: mouseX, y: mouseY, deltaX: 0, deltaY },
-          }),
-        );
-        const delayMs = 80 + Math.random() * 60;
-        await new Promise((r) => setTimeout(r, delayMs));
-      }
+      const flicks = Array.from({ length: steps }, () => ({
+        deltaY: 500 + (Math.random() - 0.5) * 400, // 300-700
+        delayMs: 80 + Math.random() * 60, // 80-140ms
+      }));
+      await turnWheel(pageWs, nextId, mouseX, mouseY, flicks);
       totalScrollSteps += steps;
 
       const { result: heightResult } = await cdpCall<{ result: { value: number } }>(
