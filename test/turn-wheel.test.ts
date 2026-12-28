@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { notchPx } from "../src/human-input.js";
-import { turnWheel } from "../src/browser/pointer.js";
+import { boundedWheelSteps, turnWheel, WHEEL_LIMITS } from "../src/browser/pointer.js";
 
 async function turn(steps: { deltaY: number; delayMs: number }[]): Promise<number[]> {
   const sent: { method: string; params: { type: string; x: number; y: number; deltaY: number } }[] =
@@ -34,4 +34,41 @@ test("steps that are one notch stay as they are", async () => {
   const notch = notchPx("linux");
   const steps = [notch, notch, -notch].map((deltaY) => ({ deltaY, delayMs: 0 }));
   assert.deepEqual(await turn(steps), [notch, notch, -notch]);
+});
+
+test("a step that is no number is dropped, and one of any size is capped", () => {
+  const kept = boundedWheelSteps(
+    [Infinity, -Infinity, NaN, 1e12, -1e12].map((deltaY) => ({ deltaY, delayMs: 0 })),
+  );
+  assert.deepEqual(
+    kept.map((s) => s.deltaY),
+    [WHEEL_LIMITS.stepPx, -WHEEL_LIMITS.stepPx],
+  );
+});
+
+test("all steps together go no further than the total", () => {
+  const steps = Array.from({ length: 1_000_000 }, () => ({ deltaY: 5_000, delayMs: 0 }));
+  const kept = boundedWheelSteps(steps);
+  assert.equal(
+    kept.reduce((a, s) => a + Math.abs(s.deltaY), 0),
+    WHEEL_LIMITS.totalPx,
+  );
+  assert.equal(kept.length, WHEEL_LIMITS.totalPx / 5_000);
+});
+
+test("what is no list of steps turns nothing", async () => {
+  assert.deepEqual(boundedWheelSteps(null as never), []);
+  assert.deepEqual(await turn([{ deltaY: Infinity, delayMs: 0 }]), []);
+});
+
+test("a pause that is no number, or too long, is cut back", () => {
+  const kept = boundedWheelSteps([
+    { deltaY: 120, delayMs: NaN },
+    { deltaY: 120, delayMs: 1e9 },
+    { deltaY: 120, delayMs: -5 },
+  ]);
+  assert.deepEqual(
+    kept.map((s) => s.delayMs),
+    [0, WHEEL_LIMITS.delayMs, 0],
+  );
 });
