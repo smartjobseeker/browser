@@ -402,11 +402,19 @@ echo "[Xvfb] Started on display :99"
 # -rfbportv6 and -listenv6: -listen says where it listens on IPv4 only. Without
 # these x11vnc also takes port 5900 on every IPv6 address of the container,
 # whatever port and address it was given.
+#
+# -noremote and -novncconnect: x11vnc otherwise takes commands from any program
+# on the screen it shows, through a property of the X display. Chrome is one,
+# and x11vnc runs as root, outside the proxy that keeps pages off the home
+# network: as Chrome's user, one command had it connect to another machine
+# (tried). Its help calls these the default, but the Ubuntu package has them on.
 X11VNC_AVOID_WINDOWS=never x11vnc -display :99 \
   -rfbport "$VNC_PORT" \
   -listen "${VNC_BIND_ADDR:-0.0.0.0}" \
   -rfbportv6 "$VNC_PORT" \
   -listenv6 ::1 \
+  -noremote \
+  -novncconnect \
   -N -forever \
   -passwd "${VNC_PASSWORD:-secret}" \
   -shared \
@@ -427,6 +435,8 @@ if [ -n "${VNC_LAN_PASSWORD:-}" ]; then
     -listen 0.0.0.0 \
     -rfbportv6 "${VNC_LAN_PORT:-5901}" \
     -listenv6 ::1 \
+    -noremote \
+    -novncconnect \
     -forever \
     -passwd "$VNC_LAN_PASSWORD" \
     -shared \

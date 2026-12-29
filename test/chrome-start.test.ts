@@ -218,4 +218,13 @@ describe("the VNC servers", () => {
       assert.ok(start.includes("-listenv6 ::1 "), start);
     }
   });
+
+  it("take no commands from the programs on the screen they show", () => {
+    const starts = common.match(/x11vnc -display(?:.*\\\n)+/g) ?? [];
+    assert.equal(starts.length, 2);
+    for (const start of starts) {
+      assert.match(start, / -noremote /);
+      assert.match(start, / -novncconnect /);
+    }
+  });
 });
