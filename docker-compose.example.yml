@@ -35,11 +35,12 @@ services:
       # Optional: proxy URL for Chrome
       # SJS_PROXY_URL: "http://user:pass@proxy.example.com:8080"
 
-    # Recommended: limit resources to prevent runaway Chrome
+    # Recommended: limit resources to prevent runaway Chrome. A heavy site needs
+    # more than 2G (LinkedIn took 2.2), and Chrome loses its page at the limit.
     deploy:
       resources:
         limits:
-          memory: 2G
+          memory: 4G
           cpus: "2"
 
 volumes:
