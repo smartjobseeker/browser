@@ -27,6 +27,8 @@ pre-launch review item 3.15 (ops repo, `planning/PRE-LAUNCH-REVIEW.md`).
 | `PrintingEnabled: false`                                                                  | `Ctrl+Shift+P` opens the system's print dialog, which the key above does not cover: "Print to File" listed every profile directory on the device and wrote a file. |
 | `DownloadRestrictions: 3`                                                                 | The browser blocks all downloads, a second lock beside the device's own (`device-rules.ts`), for the keyboard's own path.                                          |
 | `ExtensionInstallBlocklist: ["*"]`                                                        | No extension installs from the keyboard.                                                                                                                           |
+| `PasswordManagerEnabled: false`                                                           | No saved passwords: Chrome fills one into a login page by itself. See below.                                                                                       |
+| `PasswordLeakDetectionEnabled: false`                                                     | No question to Google after a sign-in whether the password has leaked. See below.                                                                                  |
 
 Tried on Chrome 149 and 158 in a throwaway container: with the policy every
 `file:` form ends on the browser's "This page is blocked" page (typed, and
@@ -126,6 +128,15 @@ Where the profiles can't be closed (Chrome runs as root, or a network volume doe
 not let owners change) the start log says so, and the client does not tell the
 server that it `keepsApart`: the server then lets only the device's owner open the
 browser.
+
+## Passwords
+
+After a sign-in Chrome asks Google whether the password is known from a data
+leak. When it is, Chrome puts a box over the page that takes the keyboard: until
+someone closes it in the live view, everything that is typed goes nowhere, and a
+program that drives the page is not told. The launcher's preferences already keep
+Chrome from offering to save passwords, until someone switches that on; the policy
+locks it.
 
 Keep this in step with `cloud/chrome/chrome-policies/managed/sjs.json` in the
 ops repo (the cloud dev/preview browser relays a live view the same way).

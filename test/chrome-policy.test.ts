@@ -33,6 +33,8 @@ describe("managed Chrome policy", () => {
       "ExtensionInstallBlocklist",
       "MaxConnectionsPerProxy",
       "NewTabPageLocation",
+      "PasswordLeakDetectionEnabled",
+      "PasswordManagerEnabled",
       "PrintingEnabled",
       "URLBlocklist",
     ]);
@@ -66,6 +68,11 @@ describe("managed Chrome policy", () => {
 
   it("blocks all downloads (3 = DOWNLOADS_AND_DANGEROUS_DOWNLOADS_DISALLOWED)", () => {
     assert.equal(policy.DownloadRestrictions, 3);
+  });
+
+  it("saves no password, and asks nobody whether one has leaked", () => {
+    assert.equal(policy.PasswordManagerEnabled, false);
+    assert.equal(policy.PasswordLeakDetectionEnabled, false);
   });
 
   it("blocks extension installs", () => {

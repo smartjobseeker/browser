@@ -6,5 +6,7 @@
   "DownloadRestrictions": 3,
   "ExtensionInstallBlocklist": ["*"],
   "EnableMediaRouter": false,
-  "MaxConnectionsPerProxy": 99
+  "MaxConnectionsPerProxy": 99,
+  "PasswordLeakDetectionEnabled": false,
+  "PasswordManagerEnabled": false
 }
