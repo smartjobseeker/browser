@@ -34,6 +34,15 @@
 # vendored chrome-common.sh shared with the cloud chrome/ dev image):
 #   docker build -t sjs-browser .
 
+# The client's packages, installed where npm is. The image itself has no npm:
+# nothing in it runs it (bootstrap.sh starts tsx itself, a release brings its
+# node_modules), and it carries packages of its own, whose holes the weekly scan
+# would keep listing.
+FROM node:24-slim AS packages
+WORKDIR /sjs-browser
+COPY package.json ./
+RUN npm install --no-audit --no-fund
+
 FROM ubuntu:26.04
 
 # bash with pipefail for every RUN below: several pipe a download into
@@ -62,7 +71,8 @@ ENV SJS_BROWSER_CHANNEL=${SJS_BROWSER_DEFAULT_CHANNEL}
 # Install Chrome, Xvfb, VNC, socat, Node.js, and dependencies. The upgrade is
 # for what the base image carries itself: Ubuntu's fixes reach the archive
 # before a new base image has them. Only a build without a layer cache gets
-# them, which is how release.yml builds.
+# them, which is how release.yml builds. pebble is a service manager that comes
+# with the base image; tini is what starts things here.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     # Chrome dependencies
     wget gnupg ca-certificates fonts-liberation \
@@ -90,6 +100,7 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     jq \
     # Unpacking the Node.js .tar.xz below (not in the base image)
     xz-utils \
+    && rm -f /usr/bin/pebble \
     && rm -rf /var/lib/apt/lists/*
 
 # minisign for bootstrap signature verification — installed from upstream
@@ -179,9 +190,10 @@ RUN set -eu \
     && echo "${NODE_SHA256}  /tmp/${NODE_TARBALL}" | sha256sum -c - \
     && tar -xJf "/tmp/${NODE_TARBALL}" -C /usr/local --strip-components=1 --no-same-owner \
        --exclude=README.md --exclude=LICENSE --exclude=CHANGELOG.md \
+       --exclude='*/lib/node_modules' --exclude='*/bin/npm' --exclude='*/bin/npx' --exclude='*/bin/corepack' \
     && rm "/tmp/${NODE_TARBALL}" \
     # Fail here, loudly, rather than several layers downstream.
-    && node --version && npm --version
+    && node --version
 
 # The user Chrome runs as (chrome-common.sh, "Who runs Chrome"). A fixed id,
 # so the profiles on a mounted volume keep one owner across images.
@@ -195,14 +207,7 @@ RUN mkdir -p /data/sessions/chrome-user-data
 WORKDIR /sjs-browser
 COPY package.json tsconfig.json ./
 COPY src/ ./src/
-# npm goes once it has done its work. Nothing here runs it: bootstrap.sh starts
-# tsx itself and a release brings its node_modules. It carries packages of its
-# own, whose holes the scan would keep listing. The same goes for pebble, a
-# service manager in Ubuntu's base image: tini is what starts things here.
-RUN npm install \
-    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
-       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /root/.npm \
-       /usr/bin/pebble
+COPY --from=packages /sjs-browser/node_modules ./node_modules
 
 # What pages go out through (chrome-common.sh, "The home network"). Part of the
 # image and not of the auto-updated client, because Chrome starts first.
