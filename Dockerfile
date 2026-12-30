@@ -59,8 +59,11 @@ ENV SJS_BROWSER_BUILD_DATE=${SJS_BROWSER_BUILD_DATE}
 ARG SJS_BROWSER_DEFAULT_CHANNEL=stable
 ENV SJS_BROWSER_CHANNEL=${SJS_BROWSER_DEFAULT_CHANNEL}
 
-# Install Chrome, Xvfb, VNC, socat, Node.js, and dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Install Chrome, Xvfb, VNC, socat, Node.js, and dependencies. The upgrade is
+# for what the base image carries itself: Ubuntu's fixes reach the archive
+# before a new base image has them. Only a build without a layer cache gets
+# them, which is how release.yml builds.
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     # Chrome dependencies
     wget gnupg ca-certificates fonts-liberation \
     # ...the t64 suffixes are the 64-bit-time_t ABI renames; Ubuntu 24.04+
@@ -161,11 +164,13 @@ RUN set -eu \
 # against glibc 2.28, so they survive base-image bumps.
 #
 # Bump NODE_VERSION and both checksums together (nodejs.org/dist/vX/SHASUMS256.txt).
-ARG NODE_VERSION=24.18.0
+# Dependabot doesn't read this line: the weekly image scan (scan.yml) is what
+# says when it has fallen behind.
+ARG NODE_VERSION=24.24.0
 RUN set -eu \
     && case "$TARGETARCH" in \
-         amd64) NODE_ARCH=x64;   NODE_SHA256=55aa7153f9d88f28d765fcdad5ae6945b5c0f98a36881703817e4c450fa76742;; \
-         arm64) NODE_ARCH=arm64; NODE_SHA256=58c9520501f6ae2b52d5b210444e24b9d0c029a58c5011b797bc1fe7105886f6;; \
+         amd64) NODE_ARCH=x64;   NODE_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17;; \
+         arm64) NODE_ARCH=arm64; NODE_SHA256=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31;; \
          *) echo "unsupported arch: $TARGETARCH" >&2; exit 1;; \
        esac \
     && NODE_TARBALL="node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz" \
@@ -190,7 +195,14 @@ RUN mkdir -p /data/sessions/chrome-user-data
 WORKDIR /sjs-browser
 COPY package.json tsconfig.json ./
 COPY src/ ./src/
-RUN npm install
+# npm goes once it has done its work. Nothing here runs it: bootstrap.sh starts
+# tsx itself and a release brings its node_modules. It carries packages of its
+# own, whose holes the scan would keep listing. The same goes for pebble, a
+# service manager in Ubuntu's base image: tini is what starts things here.
+RUN npm install \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /root/.npm \
+       /usr/bin/pebble
 
 # What pages go out through (chrome-common.sh, "The home network"). Part of the
 # image and not of the auto-updated client, because Chrome starts first.
