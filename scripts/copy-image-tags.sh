@@ -24,6 +24,21 @@ digest() {
   docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest
 }
 
+# The digest at the destination, or nothing when the tag is not there. Any other
+# failure (a timeout, a refused login) stops the run: taken for "not there", it
+# would let a version tag be overwritten.
+existing_digest() {
+  local out
+  if out="$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>&1)"; then
+    jq -er .digest <<< "$out"
+  elif [[ "$out" == *"$1: not found"* ]]; then
+    return 0
+  else
+    printf 'Could not tell whether %s exists:\n%s\n' "$1" "$out" >&2
+    return 1
+  fi
+}
+
 # Before the first copy, so that a typo in the last tag copies nothing.
 for tag in "$@"; do
   if [[ ! "$tag" =~ ^(latest|beta|v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?)$ ]]; then
@@ -34,7 +49,7 @@ done
 
 for tag in "$@"; do
   want="$(digest "$from:$tag")"
-  have="$(digest "$to:$tag" 2>/dev/null || true)"
+  have="$(existing_digest "$to:$tag")"
 
   if [ "$have" = "$want" ]; then
     echo "$to:$tag is already $want"
