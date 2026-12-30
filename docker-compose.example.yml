@@ -9,7 +9,7 @@
 
 services:
   sjs-tunnel:
-    image: gitaarik036/sjs-browser:latest
+    image: ghcr.io/smartjobseeker/sjs-browser:latest
     restart: unless-stopped
     shm_size: "512m"          # Chrome needs shared memory for rendering
     labels:

@@ -72,7 +72,7 @@ people you trust.
 ## Running it
 
 Install instructions, the current Docker Compose template, and the
-`gitaarik036/sjs-browser` image tag live in the SJS dashboard under
+`ghcr.io/smartjobseeker/sjs-browser` image tag live in the SJS dashboard under
 **Devices → Add device**. A minimal starting point is in
 `docker-compose.example.yml` — copy it, set `SJS_SERVER_URL` and
 `SJS_API_TOKEN` (from the dashboard), and start the container.
@@ -131,9 +131,9 @@ twice: the image tag sets Chrome and the base OS, the channel sets the app code.
 With only the image tag, the container still follows the stable releases.
 
 ```yaml
-image: gitaarik036/sjs-browser:v1.0.7-beta.7
+image: ghcr.io/smartjobseeker/sjs-browser:v1.0.7-beta.9
 environment:
-  SJS_BROWSER_CHANNEL: "v1.0.7-beta.7"
+  SJS_BROWSER_CHANNEL: "v1.0.7-beta.9"
 ```
 
 ### Updating the image (Chrome, Node, base OS)
@@ -150,6 +150,12 @@ Chrome's security fixes reach you only this way: a new Chrome means a new
 image, never an app-code auto-update. Each image pins the stable Chrome of its
 day, so pull when a new image is out (your platform's auto-update does it for
 you), and at least every month or two.
+
+The image was called `gitaarik036/sjs-browser`, on Docker Hub, until 2026-12-30.
+If your settings still say so, change it to
+`ghcr.io/smartjobseeker/sjs-browser` with the same tag. It is the same image and
+your sign-ins stay, as long as `/data` is on a volume. The old name still gets
+new images for now, but will stop.
 
 If your platform has a built-in image-update flow, use it:
 
@@ -172,9 +178,9 @@ containerd is serving a stale cached image. Force a fresh pull from the system
 shell:
 
 ```bash
-sudo k3s crictl pull docker.io/gitaarik036/sjs-browser:latest
+sudo k3s crictl pull ghcr.io/smartjobseeker/sjs-browser:latest
 # or evict the cached image and let the redeploy pull it:
-sudo k3s crictl rmi  docker.io/gitaarik036/sjs-browser:latest
+sudo k3s crictl rmi  ghcr.io/smartjobseeker/sjs-browser:latest
 sudo k3s crictl images | grep sjs-browser   # list cached versions
 ```
 

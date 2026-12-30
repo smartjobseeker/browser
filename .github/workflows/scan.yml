@@ -28,7 +28,7 @@ jobs:
         tag: [latest, beta]
     runs-on: ubuntu-24.04
     env:
-      IMAGE: docker.io/gitaarik036/sjs-browser:${{ matrix.tag }}
+      IMAGE: ghcr.io/smartjobseeker/sjs-browser:${{ matrix.tag }}
     steps:
       - name: Scan with grype
         id: scan
