@@ -27,6 +27,8 @@ jobs:
     # auto-updating user base until they've been vetted. Image tags are
     # immutable — fix-forward with a new version.
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.tag.outputs.value }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -82,14 +84,17 @@ jobs:
             SJS_BROWSER_BUILD_VERSION=${{ steps.tag.outputs.value }}
             SJS_BROWSER_BUILD_DATE=${{ steps.tag.outputs.build_date }}
           tags: ${{ steps.meta.outputs.tags }}
-          cache-from: type=registry,ref=gitaarik036/sjs-browser:buildcache
-          cache-to: type=registry,ref=gitaarik036/sjs-browser:buildcache,mode=max
+          # From nothing, on the newest base. With a stored layer cache a
+          # release shipped the Ubuntu packages of whenever that layer was last
+          # built, known holes included (SEC-097).
+          pull: true
+          no-cache: true
 
       - name: Build + push beta-channel variant
         # Same source; the build arg flips the baked default channel. The :beta
         # tag is intentionally moving (NASes pinned to :beta auto-pull the
-        # newest pre-release), so no immutability gate. Layer cache from the
-        # stable build above keeps this near-instant.
+        # newest pre-release), so no immutability gate. The builder still has
+        # the layers of the stable build above, which keeps this near-instant.
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
@@ -100,8 +105,19 @@ jobs:
             SJS_BROWSER_BUILD_DATE=${{ steps.tag.outputs.build_date }}
             SJS_BROWSER_DEFAULT_CHANNEL=beta
           tags: gitaarik036/sjs-browser:beta
-          cache-from: type=registry,ref=gitaarik036/sjs-browser:buildcache
-          cache-to: type=registry,ref=gitaarik036/sjs-browser:buildcache,mode=max
+
+  copy-to-ghcr:
+    needs: build-image
+    permissions:
+      contents: read
+      packages: write
+    # zizmor wants `$/` here, which the pinned actionlint does not know yet.
+    uses: ./.github/workflows/copy-to-ghcr.yml  # zizmor: ignore[self-repository]
+    with:
+      tags: ${{ needs.build-image.outputs.tag }} beta
+    secrets:
+      DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
   release-tarball:
     # Build the signed release tarball and publish it as a GitHub Release on
