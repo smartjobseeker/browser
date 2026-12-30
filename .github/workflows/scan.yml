@@ -1,0 +1,78 @@
+name: Image scan
+
+# Looks through the published images for known holes (grype) and for how they
+# are put together (dockle), every week: an image that was clean when it was
+# built collects them as they are found in Ubuntu's packages, Node and npm's.
+#
+# The result is on the run's summary page. Findings don't fail the run, since
+# many have no fix yet; a scan that could not run does. The usual fix is a new
+# image, and Chrome itself has its own check (chrome-pin.yml).
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [latest, beta]
+    runs-on: ubuntu-24.04
+    env:
+      IMAGE: docker.io/gitaarik036/sjs-browser:${{ matrix.tag }}
+    steps:
+      - name: Scan with grype
+        id: scan
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6  # v7.4.3
+        with:
+          image: ${{ env.IMAGE }}
+          fail-build: false
+          output-format: json
+
+      - name: Write summary
+        env:
+          REPORT: ${{ steps.scan.outputs.json }}
+        run: |
+          set -euo pipefail
+          {
+            printf '### %s\n\n' "$IMAGE"
+            jq -r '
+              def rank: {Critical: 0, High: 1}[.vulnerability.severity] // 2;
+              .matches
+              | (group_by(.vulnerability.severity) | map("\(length) \(.[0].vulnerability.severity)") | join(", ")) as $counts
+              | [.[] | select(rank < 2)] as $top
+              | "Found: \(if $counts == "" then "nothing" else $counts end)\n",
+                "| Hole | Severity | Package | Installed | Fixed in |",
+                "| --- | --- | --- | --- | --- |",
+                ($top | sort_by([rank, (.vulnerability.fix.versions | length == 0), .artifact.name]) | .[:50][]
+                  | "| \(.vulnerability.id) | \(.vulnerability.severity) | \(.artifact.name) | \(.artifact.version) | \(.vulnerability.fix.versions | join(", ")) |"),
+                (if ($top | length) > 50 then "\nThe first 50 of \($top | length) that are high or critical." else empty end)
+            ' "$REPORT"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check with dockle
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          docker pull --quiet "$IMAGE"
+          # CIS-DI-0010 fires on build-arg and env names that hold no secret.
+          # --no-color because dockle colours even a pipe, which would hide
+          # every line from the grep.
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            goodwithtech/dockle:v0.4.15 --exit-code 0 --ignore CIS-DI-0010 \
+            --no-color --timeout 10m --format list "$IMAGE" | tee dockle.txt
+          {
+            printf '#### dockle: %s\n\n```\n' "$IMAGE"
+            grep -E '^(FATAL|WARN|INFO)|^[[:space:]]+\*' dockle.txt || echo "no findings"
+            printf '```\n\n'
+          } >> "$GITHUB_STEP_SUMMARY"
