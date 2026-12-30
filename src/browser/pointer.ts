@@ -4,6 +4,7 @@
 import WebSocket from "ws";
 import http from "http";
 import { spawn } from "child_process";
+import { clickArgs } from "../xdotool-click.js";
 import { computeBezierPath } from "../pointer-path.js";
 import { state } from "./state.js";
 import { inNotches, notchPx } from "../human-input.js";
@@ -211,6 +212,9 @@ function pageToScreen(
  * mouse events plus modifier keydowns/keyups are issued in a single
  * xdotool invocation to avoid per-step process-spawn overhead.
  */
+/** A click takes milliseconds, and the caller gives up after 10 s. */
+const XDOTOOL_CLICK_TIMEOUT_MS = 3_000;
+
 function clickViaXdotool(
   path: { x: number; y: number }[],
   button: "left" | "middle" | "right",
@@ -221,25 +225,15 @@ function clickViaXdotool(
     .map((m) => XDOTOOL_MODIFIER_MAP[m])
     .filter((m): m is string => Boolean(m));
 
-  // The trailing `click` fires at the cursor's current position. Without
-  // --sync, xdotool returns from each mousemove before the X server has
-  // actually moved the cursor, so the click can land on an earlier point
-  // in the path. We --sync only the final move (the cheap fast intermediate
-  // moves stay async — they just paint a trail).
-  const args: string[] = [];
-  for (const mod of xdotoolMods) args.push("keydown", mod);
-  for (let i = 0; i < path.length; i++) {
-    const p = path[i];
-    const isLast = i === path.length - 1;
-    if (isLast) args.push("mousemove", "--sync");
-    else args.push("mousemove");
-    args.push(String(Math.round(p.x)), String(Math.round(p.y)));
-  }
-  args.push("click", String(buttonNum));
-  for (const mod of xdotoolMods.slice().reverse()) args.push("keyup", mod);
+  const args = clickArgs(path, buttonNum, xdotoolMods);
 
   return new Promise((resolve, reject) => {
-    const proc = spawn("xdotool", args, { stdio: ["ignore", "ignore", "pipe"] });
+    // Killed when it hangs: it would click by itself later, at the next move.
+    const proc = spawn("xdotool", args, {
+      stdio: ["ignore", "ignore", "pipe"],
+      timeout: XDOTOOL_CLICK_TIMEOUT_MS,
+      killSignal: "SIGKILL",
+    });
     let stderr = "";
     proc.stderr?.on("data", (d) => {
       stderr += d.toString();
@@ -247,7 +241,7 @@ function clickViaXdotool(
     proc.on("error", reject);
     proc.on("close", (code) => {
       if (code === 0) resolve();
-      else reject(new Error(`xdotool click exit ${code}: ${stderr.trim()}`));
+      else reject(new Error(`xdotool click exit ${code ?? "on timeout"}: ${stderr.trim()}`));
     });
   });
 }
