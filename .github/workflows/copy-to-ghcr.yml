@@ -1,0 +1,64 @@
+name: Copy to GHCR
+
+# Copies image tags from Docker Hub to ghcr.io/smartjobseeker/sjs-browser, the
+# name the image is moving to. Containers set up before the move pull from
+# Docker Hub, so both get every tag until those have switched.
+#
+# The release and promote workflows call this after their push to Docker Hub.
+# It is a job of its own so that a failure here leaves the release whole: run
+# the failed job again, or start this workflow by hand with the same tags.
+
+on:
+  workflow_call:
+    inputs:
+      tags:
+        description: 'Tags to copy, separated by spaces'
+        required: true
+        type: string
+    secrets:
+      DOCKERHUB_USER:
+        required: true
+      DOCKERHUB_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: 'Tags to copy, separated by spaces (e.g. "latest beta v1.0.6")'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  copy:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      # The image is public; the login is for Docker Hub's pull limit, which
+      # anonymous pulls share with everyone on the runner's address.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Copy the tags
+        env:
+          TAGS: ${{ inputs.tags }}
+        run: |
+          set -euo pipefail
+          read -ra tags <<< "$TAGS"
+          scripts/copy-image-tags.sh \
+            docker.io/gitaarik036/sjs-browser ghcr.io/smartjobseeker/sjs-browser "${tags[@]}"

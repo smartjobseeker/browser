@@ -27,6 +27,8 @@ jobs:
     # auto-updating user base until they've been vetted. Image tags are
     # immutable — fix-forward with a new version.
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.tag.outputs.value }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -102,6 +104,19 @@ jobs:
           tags: gitaarik036/sjs-browser:beta
           cache-from: type=registry,ref=gitaarik036/sjs-browser:buildcache
           cache-to: type=registry,ref=gitaarik036/sjs-browser:buildcache,mode=max
+
+  copy-to-ghcr:
+    needs: build-image
+    permissions:
+      contents: read
+      packages: write
+    # zizmor wants `$/` here, which the pinned actionlint does not know yet.
+    uses: ./.github/workflows/copy-to-ghcr.yml  # zizmor: ignore[self-repository]
+    with:
+      tags: ${{ needs.build-image.outputs.tag }} beta
+    secrets:
+      DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
   release-tarball:
     # Build the signed release tarball and publish it as a GitHub Release on

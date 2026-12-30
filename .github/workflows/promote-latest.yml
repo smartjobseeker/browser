@@ -76,3 +76,16 @@ jobs:
           # first, then head — no pipe, no SIGPIPE.
           INSPECT="$(docker buildx imagetools inspect gitaarik036/sjs-browser:latest)"
           printf '%s\n' "$INSPECT" | head -5
+
+  copy-to-ghcr:
+    needs: promote
+    permissions:
+      contents: read
+      packages: write
+    # zizmor wants `$/` here, which the pinned actionlint does not know yet.
+    uses: ./.github/workflows/copy-to-ghcr.yml  # zizmor: ignore[self-repository]
+    with:
+      tags: latest
+    secrets:
+      DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
