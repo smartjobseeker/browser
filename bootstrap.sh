@@ -71,21 +71,36 @@ is_plain_version() {
   [[ "$1" =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.]+)?$ ]]
 }
 
+# The release with the highest version, from a list of them on stdin.
+highest_release() {
+  local list best="" version
+  list=$(cat)
+  # Only a release that has both its files: one that is being published lacks them.
+  while read -r version; do
+    is_plain_version "$version" || continue
+    if [ -z "$best" ] || version_lt "$best" "$version"; then best="$version"; fi
+  done < <(jq -r '.[]
+    | select(any(.assets[]?.name; endswith(".tar.gz")) and any(.assets[]?.name; endswith(".tar.gz.minisig")))
+    | .tag_name | ltrimstr("v")' <<< "$list")
+  jq --arg tag "v$best" 'map(select(.tag_name == $tag)) | .[0] // empty' <<< "$list"
+}
+
 # Resolve the release manifest for the configured channel.
 #
 # stable — GitHub's /releases/latest endpoint (excludes pre-releases).
-# beta   — GitHub's /releases?per_page=1 endpoint, which returns ALL releases
-#          (including pre-releases) newest-first. We unwrap the array to the
-#          first element so the rest of bootstrap sees a single manifest.
+# beta   — GitHub's /releases endpoint, which has the pre-releases too. Its
+#          order is not to be trusted: it put 1.0.7-beta.9 above beta.10. So the
+#          highest version is picked here (src/latest-release.ts does the same).
 # v*.*.* — pinned tag (works for both stable and beta tags).
 fetch_release_json() {
-  local endpoint
+  local endpoint pick="cat"
   case "$CHANNEL" in
     stable)
       endpoint="https://api.github.com/repos/$REPO/releases/latest"
       ;;
     beta)
-      endpoint="https://api.github.com/repos/$REPO/releases?per_page=1"
+      endpoint="https://api.github.com/repos/$REPO/releases?per_page=30"
+      pick="highest_release"
       ;;
     v*.*.*)
       # Pinned tag: SJS_BROWSER_CHANNEL=v0.5.27
@@ -99,7 +114,7 @@ fetch_release_json() {
   curl -fsSL --connect-timeout 10 --max-time 30 \
     -H "Accept: application/vnd.github+json" \
     "$endpoint" \
-    | jq 'if type=="array" then .[0] // empty else . end'
+    | "$pick"
 }
 
 mkdir -p "$APPS_DIR"

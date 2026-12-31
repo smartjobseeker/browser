@@ -289,24 +289,66 @@ describe("turning auto-update off", () => {
 });
 
 describe("pre-releases on the beta channel", () => {
+  /** The channel's list, in GitHub's order, with `tag` as the one the download belongs to. */
+  function list(tag: string, others: { above?: string[]; below?: string[]; bare?: string[] } = {}) {
+    publish(tag);
+    const path = join(served, "release.json");
+    const release = JSON.parse(readFileSync(path, "utf8"));
+    const as = (tag_name: string) => ({ ...release, tag_name });
+    const bare = (others.bare ?? []).map((tag_name) => ({ tag_name, assets: [] }));
+    const all = [
+      ...bare,
+      ...(others.above ?? []).map(as),
+      release,
+      ...(others.below ?? []).map(as),
+    ];
+    writeFileSync(path, JSON.stringify(all));
+  }
+
   it("moves from a pre-release to its release", () => {
     installed("1.0.7-beta.1", { current: true });
-    publish("v1.0.7");
+    list("v1.0.7");
 
     assert.equal(boot("beta").started, "1.0.7");
   });
 
   it("moves from one pre-release to the next", () => {
     installed("1.0.7-beta.2", { current: true });
-    publish("v1.0.7-beta.10");
+    list("v1.0.7-beta.10");
 
     assert.equal(boot("beta").started, "1.0.7-beta.10");
   });
 
   it("does not step back from a release to its pre-release", () => {
     installed("1.0.7", { current: true });
-    publish("v1.0.7-beta.2");
+    list("v1.0.7-beta.2");
 
     assert.equal(boot("beta").started, "1.0.7");
+  });
+
+  it("takes the highest version, wherever GitHub puts it in the list", () => {
+    installed("1.0.7-beta.9", { current: true });
+    list("v1.0.7-beta.10", { above: ["v1.0.7-beta.9"], below: ["v1.0.7-beta.8", "v1.0.6"] });
+
+    assert.equal(boot("beta").started, "1.0.7-beta.10");
+  });
+
+  it("takes a release over its pre-releases", () => {
+    list("v1.0.7", { above: ["v1.0.7-beta.10"] });
+
+    assert.equal(boot("beta").started, "1.0.7");
+  });
+
+  it("passes over a release whose files are not there yet, and a tag that is no version", () => {
+    list("v1.0.7-beta.10", { above: ["vnext"], bare: ["v1.0.7-beta.11"] });
+
+    assert.equal(boot("beta").started, "1.0.7-beta.10");
+  });
+
+  it("keeps what it has when the list is empty", () => {
+    installed("1.0.7-beta.9", { current: true });
+    writeFileSync(join(served, "release.json"), "[]");
+
+    assert.equal(boot("beta").started, "1.0.7-beta.9");
   });
 });

@@ -8,6 +8,7 @@
 
 import { readFileSync } from "node:fs";
 import { connect, disconnect } from "./browser.js";
+import { versionToMoveTo, type Release } from "./latest-release.js";
 
 const serverUrl = process.env.SJS_SERVER_URL;
 const apiToken = process.env.SJS_API_TOKEN;
@@ -91,15 +92,13 @@ const WATCHDOG_INTERVAL_MS = 6 * 60 * 60 * 1000;
 if (autoUpdate && buildVersion !== "unknown") {
   // Endpoint per channel — must mirror bootstrap.sh:
   //   stable → /releases/latest      (excludes pre-releases)
-  //   beta   → /releases?per_page=1  (newest release, including pre-releases)
+  //   beta   → /releases             (pre-releases too; versionToMoveTo picks)
   //   v*.*.* → /releases/tags/<tag>  (pinned tag)
-  // The first two return a single release object; /releases returns an
-  // array, so we unwrap it.
   const endpoint =
     watchdogChannel === "stable"
       ? `https://api.github.com/repos/${watchdogRepo}/releases/latest`
       : watchdogChannel === "beta"
-        ? `https://api.github.com/repos/${watchdogRepo}/releases?per_page=1`
+        ? `https://api.github.com/repos/${watchdogRepo}/releases?per_page=30`
         : `https://api.github.com/repos/${watchdogRepo}/releases/tags/${watchdogChannel}`;
 
   const timer = setInterval(async () => {
@@ -109,12 +108,11 @@ if (autoUpdate && buildVersion !== "unknown") {
         signal: AbortSignal.timeout(20_000),
       });
       if (!r.ok) return;
-      const raw = (await r.json()) as { tag_name?: string } | Array<{ tag_name?: string }>;
-      const latest = Array.isArray(raw) ? raw[0] : raw;
-      const latestVersion = (latest?.tag_name ?? "").replace(/^v/, "");
-      if (latestVersion && latestVersion !== buildVersion) {
+      const found = (await r.json()) as Release | Release[];
+      const next = versionToMoveTo(found, buildVersion, /^v\d/.test(watchdogChannel));
+      if (next) {
         console.log(
-          `[update] ${watchdogRepo}@${latest?.tag_name} available (running ${buildVersion}); exiting so the bootstrap can pick it up`,
+          `[update] ${watchdogRepo}@v${next} available (running ${buildVersion}); exiting so the bootstrap can pick it up`,
         );
         disconnect();
         process.exit(0);
